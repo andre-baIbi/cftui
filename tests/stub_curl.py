@@ -69,6 +69,16 @@ def main(argv: list[str]) -> int:
                         v["value"] = state["secrets"].get(f"{name}:{v['key']}", "*****")
         elif pipeline is not None and method == "PUT":
             sent = json.loads(body or "{}")
+            current = pipeline["metadata"].get("revision", 1)
+            refused = state.get("refuse_writes")
+            if refused or sent.get("metadata", {}).get("revision", current) != current:
+                status, payload = 400, {"message": refused or "revision mismatch"}
+                state_file.write_text(json.dumps(state))
+                if out:
+                    Path(out).write_text(json.dumps(payload))
+                sys.stdout.write(str(status))
+                return 0
+            sent["metadata"]["revision"] = current + 1
             for v in sent["spec"]["variables"]:
                 if v.get("encrypted"):
                     key = f"{name}:{v['key']}"

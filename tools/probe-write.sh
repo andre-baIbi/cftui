@@ -14,6 +14,7 @@
 # Usage:
 #   tools/probe-write.sh                         # picks a pipeline of z_old_1 by itself
 #   tools/probe-write.sh --pipeline z_old_1/<name>
+#   tools/probe-write.sh --cleanup               # removes a leftover CFTUI_PROBE_SECRET
 set -euo pipefail
 umask 077
 
@@ -22,10 +23,12 @@ TOKEN_FILE="${CFTUI_TOKEN_FILE:-$HOME/.config/cftui/token}"
 OUT="probes-out/write"
 B="https://g.codefresh.io/api"
 PIPELINE=""
+CLEANUP=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --pipeline) PIPELINE="$2"; shift 2 ;;
+    --cleanup) CLEANUP=1; shift ;;
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
@@ -48,6 +51,38 @@ api() {  # api METHOD PATH [BODY_FILE] -> prints the HTTP code; body in $OUT/las
   curl "${args[@]}" "$B$path"
 }
 encrypted_count() { jq '[.spec.variables // [] | .[] | select(.encrypted == true)] | length' "$1"; }
+why() {  # the API's error message of the last response, if any
+  jq -r '.message // .error // empty' "$OUT/last.json" 2>/dev/null | head -c 300
+}
+# Remove the probe variable from a FRESH copy: a PUT with a stale copy is refused because
+# the pipeline revision changed in between.
+remove_probe_variable() {
+  local code
+  code=$(api GET "/pipelines/$ENC")
+  [[ "$code" == 200 ]] || { echo "GET $code $(why)"; return 1; }
+  jq '.spec.variables = [(.spec.variables // [])[] | select(.key != "CFTUI_PROBE_SECRET")]' \
+     "$OUT/last.json" > "$OUT/restore.json"
+  code=$(api PUT "/pipelines/$ENC" "$OUT/restore.json")
+  if [[ "$code" == 200 ]]; then echo "PUT $code"; else echo "PUT $code $(why)"; return 1; fi
+}
+
+# -- cleanup mode: remove a leftover probe variable from every pipeline of z_old_1 ------
+if [[ "$CLEANUP" == 1 ]]; then
+  code=$(api GET "/projects/name/$SANDBOX_PROJECT")
+  [[ "$code" == 200 ]] || { echo "project $SANDBOX_PROJECT not found (HTTP $code)" >&2; exit 1; }
+  PROJECT_ID=$(jq -r '.id // ._id' "$OUT/last.json")
+  api GET "/pipelines?projectId=$PROJECT_ID&limit=100" >/dev/null
+  mapfile -t LEFT < <(jq -r '(.docs // .)[] | select([.spec.variables // [] | .[] |
+      select(.key == "CFTUI_PROBE_SECRET")] | length > 0) | .metadata.name' "$OUT/last.json")
+  if [[ ${#LEFT[@]} == 0 ]]; then echo "nothing to clean: no pipeline has CFTUI_PROBE_SECRET"; exit 0; fi
+  for PIPELINE in "${LEFT[@]}"; do
+    [[ "$PIPELINE" == "$SANDBOX_PROJECT/"* ]] || continue
+    ENC="$(jq -rn --arg n "$PIPELINE" '$n|@uri')"
+    echo "remove CFTUI_PROBE_SECRET from $PIPELINE: $(remove_probe_variable || true)"
+  done
+  rm -f "$OUT/last.json" "$OUT/restore.json"
+  exit 0
+fi
 
 # -- pick the pipeline -------------------------------------------------------------
 if [[ -z "$PIPELINE" ]]; then
@@ -86,13 +121,16 @@ SECRET="probe-$(date +%s)-$RANDOM"
 jq --arg s "$SECRET" '.spec.variables = ((.spec.variables // []) +
      [{"key":"CFTUI_PROBE_SECRET","value":$s,"encrypted":true}])' \
    "$OUT/backup.json" > "$OUT/step1.json"
-echo "1/4 add encrypted probe variable:      PUT $(api PUT "/pipelines/$ENC" "$OUT/step1.json")"
+code=$(api PUT "/pipelines/$ENC" "$OUT/step1.json")
+echo "1/4 add encrypted probe variable:      PUT $code $( [[ $code == 200 ]] || why)"
+[[ "$code" == 200 ]] || { echo "stopped: the first write failed; nothing was changed"; exit 1; }
 
 code=$(api GET "/pipelines/$ENC"); cp "$OUT/last.json" "$OUT/masked.json"
 shown=$(jq -r '.spec.variables[] | select(.key=="CFTUI_PROBE_SECRET") | .value' "$OUT/masked.json")
 echo "2/4 read back (masked):                GET $code, value shown as '$shown'"
 
-echo "3/4 resend unchanged (value '*****'):  PUT $(api PUT "/pipelines/$ENC" "$OUT/masked.json")"
+code=$(api PUT "/pipelines/$ENC" "$OUT/masked.json")
+echo "3/4 resend unchanged (value '*****'):  PUT $code $( [[ $code == 200 ]] || why)"
 
 code=$(api GET "/pipelines/$ENC?decryptVariables=true")
 kept=$(jq -r '.spec.variables[] | select(.key=="CFTUI_PROBE_SECRET") | .value' "$OUT/last.json")
@@ -100,13 +138,16 @@ rm -f "$OUT/last.json"  # held decrypted values
 if [[ "$kept" == "$SECRET" ]]; then RESULT="KEPT"; else RESULT="LOST"; fi
 echo "4/4 secret after the masked resend:     $RESULT"
 
-jq '.spec.variables = [.spec.variables[] | select(.key != "CFTUI_PROBE_SECRET")]' \
-   "$OUT/masked.json" > "$OUT/restore.json"
-echo "    remove probe variable:             PUT $(api PUT "/pipelines/$ENC" "$OUT/restore.json")"
+if ! removed=$(remove_probe_variable); then
+  echo "    remove probe variable:             $removed"
+  echo "    the probe variable is still there: run tools/probe-write.sh --cleanup"
+else
+  echo "    remove probe variable:             $removed"
+fi
 
 PID=$(jq -r '.metadata.id' "$OUT/backup.json")
 echo "event triggers by pipeline id:         GET $(api GET "/hermes/triggers/pipeline/$PID")"
-rm -f "$OUT/last.json" "$OUT/step1.json"
+rm -f "$OUT/last.json" "$OUT/step1.json" "$OUT/restore.json"
 
 echo
 if [[ "$RESULT" == "KEPT" ]]; then

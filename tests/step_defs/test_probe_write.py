@@ -57,7 +57,7 @@ def sandbox(world: World, project: str, datatable: list[list[str]]) -> None:
             else:
                 variables.append({"key": key, "value": value})
         state["pipelines"][name] = {
-            "metadata": {"id": oid(name), "name": name, "projectId": project_id},
+            "metadata": {"id": oid(name), "name": name, "projectId": project_id, "revision": 1},
             "spec": {"variables": variables},
         }
     (stub / "state.json").write_text(json.dumps(state))
@@ -112,6 +112,11 @@ def _run(world: World, args: list[str], answer: str) -> None:
 @when(parsers.parse('I run the write probe and type "{answer}"'))
 def run_probe(world: World, answer: str) -> None:
     _run(world, [], answer)
+
+
+@when(parsers.re(r'I run the write probe with "(?P<args>[^"]+)"$'))
+def run_probe_only_args(world: World, args: str) -> None:
+    _run(world, args.split(), "")
 
 
 @when(parsers.parse('I run the write probe with "{args}" and type "{answer}"'))
@@ -177,3 +182,19 @@ def header_file(world: World) -> None:
         argv = call["argv"]
         headers = [argv[i + 1] for i, a in enumerate(argv[:-1]) if a == "-H"]
         assert any(h.startswith("@") for h in headers), argv
+
+
+@given(parsers.parse('the pipeline "{name}" still has the probe variable'))
+def leftover(world: World, name: str) -> None:
+    state = _state(world)
+    state["pipelines"][name]["spec"]["variables"].append(
+        {"key": "CFTUI_PROBE_SECRET", "value": "*****", "encrypted": True}
+    )
+    (world.tmp_path / "stub" / "state.json").write_text(json.dumps(state))
+
+
+@given(parsers.parse('Codefresh refuses every write with "{message}"'))
+def refuses(world: World, message: str) -> None:
+    state = _state(world)
+    state["refuse_writes"] = message
+    (world.tmp_path / "stub" / "state.json").write_text(json.dumps(state))

@@ -246,7 +246,12 @@ steps:
 4. It reads the variable decrypted: `KEPT` if the value survived, `LOST` if not. Then it
    removes the variable.
 
-It asks you to type `z_old_1` before the first write.
+It asks you to type `z_old_1` before the first write. If a run stops halfway, run
+`tools/probe-write.sh --cleanup`. It removes a leftover `CFTUI_PROBE_SECRET` from the
+pipelines of `z_old_1`.
+
+**Result on 2026-12-02: `LOST`.** Codefresh saves a resent `*****` as the new value. So
+cftui keeps refusing writes to pipelines and projects that have encrypted variables.
 
 **Workflows stored in git** (`specTemplate`) show the repository, path and revision. The
 steps live in that file, so edit them in git.

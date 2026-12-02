@@ -32,6 +32,37 @@ Feature: Write probe in the sandbox project
     Then the probe output contains "LOST"
     And the probe output contains "NOT OK"
     And the probe output does not contain "masked_values_verified = true"
+    And the pipeline "z_old_1/plain" has the variables "A=1" again
+
+  # Regression (first real run, 2026-12-02): the removal reused a copy from before the
+  # masked resend, Codefresh refused it (the revision had changed) and the probe variable
+  # stayed in the pipeline.
+  @PRB-008 @critical
+  Scenario: The probe variable is removed from a fresh copy of the pipeline
+    Given Codefresh keeps resent masked values
+    When I run the write probe and type "z_old_1"
+    Then the probe output contains "remove probe variable:             PUT 200"
+    And the pipeline "z_old_1/plain" has the variables "A=1" again
+
+  @PRB-009 @high
+  Scenario: --cleanup removes a leftover probe variable
+    Given the pipeline "z_old_1/plain" still has the probe variable
+    When I run the write probe with "--cleanup"
+    Then the probe output contains "remove CFTUI_PROBE_SECRET from z_old_1/plain: PUT 200"
+    And the pipeline "z_old_1/plain" has the variables "A=1" again
+
+  @PRB-009 @medium
+  Scenario: --cleanup with nothing to remove
+    When I run the write probe with "--cleanup"
+    Then the probe output contains "nothing to clean: no pipeline has CFTUI_PROBE_SECRET"
+    And the probe made no write
+
+  @PRB-010 @medium
+  Scenario: A refused write shows the reason from the API
+    Given Codefresh refuses every write with "pipeline is locked"
+    When I run the write probe and type "z_old_1"
+    Then the probe output contains "1/4 add encrypted probe variable:      PUT 400 pipeline is locked"
+    And the probe output contains "stopped: the first write failed; nothing was changed"
 
   @PRB-004 @critical
   Scenario: A pipeline outside z_old_1 is refused before any request
