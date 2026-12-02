@@ -43,10 +43,9 @@ from cftui.filters import SavedFilters, label_for
 from cftui.fuzzy import fuzzy_filter
 from cftui.palette import DEFAULT_PALETTE, TABLE_CSS, Palette
 from cftui.redact import Redactor, write_crash_report
-from cftui.settings import WriteSettings
 from cftui.store.service import INTERVALS_S, DataService, builds_key, counts_key
 from cftui.views.log_view import LogView
-from cftui.views.modals import ConfirmScreen, VariableForm, VariableInput
+from cftui.views.modals import ConfirmScreen
 
 log = logging.getLogger("cftui.app")
 
@@ -62,7 +61,8 @@ KEY_HELP: tuple[tuple[str, str], ...] = (
     ("g / G", "top / bottom (table or log)"),
     ("1 … 5", "pipeline: builds, workflow, triggers, variables, settings"),
     ("v", "variables of the selected or current project"),
-    ("a / e / d", "add / change / delete (variables, triggers, workflow) — read + write only"),
+    ("e", "edit the inline workflow in $EDITOR — read + write only"),
+    ("d", "delete a trigger — read + write only"),
     ("space", "enable or disable a git trigger — read + write only"),
     ("?", "this help"),
     ("ctrl+c", "quit"),
@@ -87,9 +87,9 @@ LOADING_NOUNS = {
 RO_HINT = "read-only: run :read-write (rw) to enable changes"
 RW_BANNER = "READ + WRITE ENABLED · every change asks for confirmation · :read-only (ro) to go back"
 MASKED_HINT = (
-    "blocked: this resource has encrypted variables; run tools/probe-write.sh in a sandbox "
-    "and set [write] masked_values_verified = true"
+    "blocked: {name} has encrypted variables, and a change would overwrite them with *****"
 )
+VARIABLES_READ_ONLY = "variables are read-only in cftui: change them in the Codefresh UI"
 MAX_COLUMN_WIDTH = 80
 
 
@@ -254,11 +254,9 @@ class CfTui(App[None]):
         crash_dir: Path | None = None,
         palette: Palette | None = None,
         filters: SavedFilters | None = None,
-        write_settings: WriteSettings | None = None,
         editor: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__()
-        self.write_settings = write_settings or WriteSettings()
         self.editor = editor or self._run_editor
         self.filters = filters or SavedFilters()
         self.palette = palette or DEFAULT_PALETTE
@@ -926,9 +924,10 @@ class CfTui(App[None]):
         if obj is None:
             self.flash("still loading: try again in a moment", level="warning")
             return False
-        verified = self.write_settings.masked_values_verified
-        if kind and spec.has_encrypted(obj, kind) and not verified:
-            self.flash(MASKED_HINT, level="error")
+        if kind and spec.has_encrypted(obj, kind):
+            # ADR 0005: a PUT resends the variables, and Codefresh saves "*****" as the value.
+            name = (obj.get("metadata") or {}).get("name", "this pipeline")
+            self.flash(MASKED_HINT.format(name=name), level="error")
             return False
         return True
 
@@ -962,20 +961,6 @@ class CfTui(App[None]):
 
         self.push_screen(ConfirmScreen(request_line, change.summary), answered)
 
-    def _propose_variables(self, change: spec.Change) -> None:
-        scope = self.scope
-        client, service = self.service.client, self.service
-        if scope.owner == "project" and scope.project:
-            project = scope.project
-            self._propose(
-                f"PATCH /api/projects/{project.id}",
-                change,
-                lambda: client.patch_project_variables(project.id, change.body),
-                lambda: service.load_project(project.id),
-            )
-        elif scope.pipeline:
-            self._propose_pipeline(scope.pipeline, change)
-
     def _propose_pipeline(self, pipeline: Pipeline, change: spec.Change) -> None:
         client, service = self.service.client, self.service
         self._propose(
@@ -996,66 +981,23 @@ class CfTui(App[None]):
         propose(change)
 
     def action_add_item(self) -> None:
-        if self.scope.view != "variables":
-            return
-        target = self._variables_target()
-        if not self._can_write(target[0] if target else None, target[1] if target else None):
-            return
-        assert target is not None
-        obj, kind = target
+        if self.scope.view == "variables":
+            self._variables_read_only()
 
-        def submitted(result: VariableInput | None) -> None:
-            if result is not None:
-                self._apply_spec(
-                    lambda: spec.add_variable(
-                        obj, kind, result.key, result.value, result.encrypted
-                    ),
-                    self._propose_variables,
-                )
-
-        self.push_screen(VariableForm("add variable"), submitted)
+    def _variables_read_only(self) -> None:
+        """ADR 0005: no API changes one variable; resending the list destroys the secrets."""
+        self.flash(VARIABLES_READ_ONLY, level="warning")
 
     def action_edit_item(self) -> None:
         if self.scope.view == "workflow":
             self._edit_workflow()
-            return
-        if self.scope.view != "variables":
-            return
-        target = self._variables_target()
-        current = self.selected()
-        if not self._can_write(target[0] if target else None, target[1] if target else None):
-            return
-        if not isinstance(current, spec.Variable) or target is None:
-            return
-        obj, kind = target
-
-        def submitted(result: VariableInput | None) -> None:
-            if result is not None:
-                self._apply_spec(
-                    lambda: spec.change_variable(
-                        obj, kind, current.key, result.value, result.encrypted
-                    ),
-                    self._propose_variables,
-                )
-
-        value = "" if current.encrypted else current.value
-        self.push_screen(
-            VariableForm(f"change {current.key}", current.key, value, current.encrypted),
-            submitted,
-        )
+        elif self.scope.view == "variables":
+            self._variables_read_only()
 
     def action_delete_item(self) -> None:
         scope = self.scope
         if scope.view == "variables":
-            target = self._variables_target()
-            current = self.selected()
-            if not self._can_write(target[0] if target else None, target[1] if target else None):
-                return
-            if isinstance(current, spec.Variable) and target is not None:
-                obj, kind = target
-                self._apply_spec(
-                    lambda: spec.delete_variable(obj, kind, current.key), self._propose_variables
-                )
+            self._variables_read_only()
         elif scope.view == "triggers" and scope.pipeline:
             trigger = self.selected()
             if not isinstance(trigger, spec.Trigger):

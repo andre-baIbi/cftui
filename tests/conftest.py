@@ -23,7 +23,6 @@ from cftui.api.client import CodefreshClient, make_http_client
 from cftui.app import CfTui
 from cftui.filters import SavedFilters
 from cftui.redact import Redactor, setup_debug_log
-from cftui.settings import WriteSettings
 from cftui.store.service import DataService
 from cftui.token import Secret
 from cftui.views.modals import ConfirmScreen
@@ -79,7 +78,6 @@ class World:
         self.startup_warnings: list[str] = []
         self.palette: Any = None
         self.filters_path = tmp_path / "state" / "filters.json"
-        self.write_settings = WriteSettings()
         self.editor_action: Any = None  # callable(Path) used as $EDITOR in tests
         self.edited_files: list[tuple[Path, int]] = []
 
@@ -104,7 +102,6 @@ class World:
                 warnings=self.startup_warnings,
                 palette=self.palette,
                 filters=SavedFilters(self.filters_path),
-                write_settings=self.write_settings,
                 editor=self._editor,
                 clock=self.clock,
                 tick_s=3600,
@@ -419,20 +416,6 @@ def _project_vars(world: World, name: str, text: str) -> None:
     world.fake.set_project_variables(name, text)
 
 
-@given("masked values are trusted to be kept by Codefresh")
-def _trusted(world: World) -> None:
-    world.write_settings = WriteSettings(masked_values_verified=True)
-    if world.app is not None:
-        world.app.write_settings = world.write_settings
-
-
-@given("masked values are not yet trusted")
-def _untrusted(world: World) -> None:
-    world.write_settings = WriteSettings(masked_values_verified=False)
-    if world.app is not None:
-        world.app.write_settings = world.write_settings
-
-
 @given(parsers.parse('pipeline "{name}" has a git trigger "{trigger}" on "{repo}"'))
 def _git_trigger(world: World, name: str, trigger: str, repo: str) -> None:
     world.fake.add_git_trigger(name, trigger, repo)
@@ -477,6 +460,8 @@ def _open_section(world: World, section: str, name: str) -> None:
     project, _, short = name.partition("/")
     world.command("projects")
     open_row(world, project)
+    if short not in [r[0] for r in world.table_rows()]:
+        world.press("r")  # the pipeline was added after the list was loaded
     open_row(world, short)
     world.press(SECTION_KEYS[section])
 

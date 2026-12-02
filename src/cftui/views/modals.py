@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import ClassVar
 
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Checkbox, Input, Static
+from textual.widgets import Static
 
 MAX_LINES = 40
 
@@ -50,70 +49,3 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def action_answer(self, value: bool) -> None:
         self.dismiss(value)
-
-
-@dataclass(frozen=True)
-class VariableInput:
-    key: str
-    value: str
-    encrypted: bool
-
-
-class VariableForm(ModalScreen[VariableInput | None]):
-    """Add (key editable) or edit (key fixed) a variable. ctrl+s or enter saves."""
-
-    DEFAULT_CSS = """
-    VariableForm { align: center middle; }
-    #form { width: 70; height: auto; border: heavy $primary; background: $panel; padding: 1 2; }
-    #form Input { margin-bottom: 1; }
-    #form-hint { color: $text-muted; }
-    """
-    BINDINGS: ClassVar[list[Binding]] = [  # type: ignore[assignment]
-        Binding("ctrl+s", "save", "save"),
-        Binding("escape", "cancel", "cancel"),
-    ]
-
-    def __init__(self, title: str, key: str = "", value: str = "", encrypted: bool = False):
-        super().__init__()
-        self.form_title = title
-        self.editing = bool(key)
-        self.initial = VariableInput(key, value, encrypted)
-
-    def compose(self) -> ComposeResult:
-        with Vertical(id="form"):
-            yield Static(self.form_title, markup=False)
-            yield Input(self.initial.key, placeholder="NAME", id="var-key", disabled=self.editing)
-            yield Input(
-                self.initial.value,
-                placeholder="new value (the current value is hidden)"
-                if self.initial.encrypted
-                else "value",
-                password=self.initial.encrypted,
-                id="var-value",
-            )
-            yield Checkbox("encrypted", self.initial.encrypted, id="var-encrypted")
-            yield Static("ctrl+s / enter = continue · esc = cancel", id="form-hint")
-
-    def on_mount(self) -> None:
-        self.query_one("#var-value" if self.editing else "#var-key", Input).focus()
-
-    def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
-        self.query_one("#var-value", Input).password = event.value
-
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id == "var-key":
-            self.query_one("#var-value", Input).focus()
-        else:
-            self.action_save()
-
-    def action_save(self) -> None:
-        self.dismiss(
-            VariableInput(
-                key=self.query_one("#var-key", Input).value.strip(),
-                value=self.query_one("#var-value", Input).value,
-                encrypted=self.query_one("#var-encrypted", Checkbox).value,
-            )
-        )
-
-    def action_cancel(self) -> None:
-        self.dismiss(None)

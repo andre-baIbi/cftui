@@ -6,6 +6,7 @@ Feature: Read + write mode
 
   Background:
     Given pipeline "z_old_1/sandbox" has the variables "A=1, B=2"
+    And pipeline "z_old_1/sandbox" has a git trigger "on-push" on "acme/app"
     And the application is running
 
   @RW-001 @critical
@@ -44,9 +45,9 @@ Feature: Read + write mode
 
   @RW-004 @critical
   Scenario: In read-only mode, change keys explain how to enable writes and send nothing
-    Given I opened the variables of pipeline "z_old_1/sandbox"
+    Given I opened the triggers of pipeline "z_old_1/sandbox"
     And the request count is noted
-    When I press "a"
+    When I press "d" on the row "on-push"
     Then the flash message is "read-only: run :read-write (rw) to enable changes"
     And no request is recorded
 
@@ -70,7 +71,7 @@ Feature: Read + write mode
     Examples:
       | method | path                                                       | outcome                       |
       | PUT    | /api/pipelines/z_old_1%2Fsandbox                            | is sent                       |
-      | PATCH  | /api/projects/65a1b2c3d4e5f60718293a4b                      | is sent                       |
+      | PATCH  | /api/projects/65a1b2c3d4e5f60718293a4b                      | is refused before the network |
       | DELETE | /api/hermes/triggers/cron%3A0%200%20%2A%20%2A%20%2A/65a1b2c3d4e5f60718293a4b | is sent |
       | DELETE | /api/pipelines/z_old_1%2Fsandbox                            | is refused before the network |
       | POST   | /api/pipelines/run/z_old_1%2Fsandbox                        | is refused before the network |
@@ -82,9 +83,9 @@ Feature: Read + write mode
   @RW-007 @critical
   Scenario: Cancelling a change sends nothing
     Given write mode was enabled
-    And I opened the variables of pipeline "z_old_1/sandbox"
+    And I opened the triggers of pipeline "z_old_1/sandbox"
     And the request count is noted
-    When I add the variable "C" with value "3"
+    When I press "space" on the row "on-push"
     And I answer "n"
     Then no request is recorded
 
@@ -92,8 +93,8 @@ Feature: Read + write mode
   Scenario: A failed write is reported once and not retried
     Given write mode was enabled
     And "PUT /api/pipelines/z_old_1%2Fsandbox" fails once with status 503
-    And I opened the variables of pipeline "z_old_1/sandbox"
-    When I add the variable "C" with value "3"
+    And I opened the triggers of pipeline "z_old_1/sandbox"
+    When I press "space" on the row "on-push"
     And I answer "y"
     Then exactly 1 PUT request was sent to "/api/pipelines/z_old_1%2Fsandbox"
     And the flash message is "change not applied: 503 Service Unavailable"
@@ -102,7 +103,7 @@ Feature: Read + write mode
   Scenario: A conflict asks to reload instead of overwriting
     Given write mode was enabled
     And "PUT /api/pipelines/z_old_1%2Fsandbox" fails once with status 409
-    And I opened the variables of pipeline "z_old_1/sandbox"
-    When I add the variable "C" with value "3"
+    And I opened the triggers of pipeline "z_old_1/sandbox"
+    When I press "space" on the row "on-push"
     And I answer "y"
     Then the flash message is "change not applied: the pipeline changed elsewhere; press r to reload and try again"

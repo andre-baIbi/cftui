@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Write probe for cftui V2 — runs only in the sandbox project z_old_1.
 #
-# Question: when cftui changes one variable, it must resend the whole pipeline, and the
-# existing secrets go back as "*****". Does Codefresh keep the stored secret, or does it
-# save "*****" as the new value?
+# Question: a change to a pipeline must resend the whole pipeline, and the existing secrets
+# go back as "*****". Does Codefresh keep the stored secret, or does it save "*****" as the
+# new value? Result on 2026-12-02: it saves "*****" (LOST), see ADR 0005.
 #
 # The probe answers it on one pipeline of z_old_1:
 #   1. add a temporary encrypted variable CFTUI_PROBE_SECRET with a random value
@@ -151,11 +151,9 @@ rm -f "$OUT/last.json" "$OUT/step1.json" "$OUT/restore.json"
 
 echo
 if [[ "$RESULT" == "KEPT" ]]; then
-  echo "OK: Codefresh keeps encrypted values resent as *****. To allow cftui to write"
-  echo "pipelines and projects that have encrypted variables, add to ~/.config/cftui/config.toml:"
-  echo
-  echo "  [write]"
-  echo "  masked_values_verified = true"
+  echo "OK: Codefresh now keeps resent secrets. cftui still blocks writes to pipelines"
+  echo "with encrypted variables (ADR 0005); report this result so that it can be revisited."
 else
-  echo "NOT OK: the resent '*****' replaced the secret. Keep masked_values_verified = false."
+  echo "NOT OK: the resent '*****' replaced the secret. This is why cftui never writes"
+  echo "pipelines with encrypted variables (ADR 0005)."
 fi

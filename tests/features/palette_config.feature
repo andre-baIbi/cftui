@@ -155,3 +155,14 @@ Feature: Custom color palette from a configuration file
     When the palette is loaded
     Then there are no palette warnings
     And every palette value equals the Codefresh default
+
+  @CFG-012 @medium
+  Scenario: A leftover [write] section is reported as no longer used
+    Given the config file contains
+      """
+      [write]
+      masked_values_verified = true
+      """
+    When the palette is loaded
+    Then the palette warnings include "[write] is no longer used: cftui never writes pipelines with encrypted variables (ADR 0005); remove the section"
+    And every palette value equals the Codefresh default

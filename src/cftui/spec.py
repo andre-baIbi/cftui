@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import difflib
-import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -16,7 +15,6 @@ from typing import Any
 import yaml
 
 MASK = "*****"
-_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
 class SpecError(Exception):
@@ -58,25 +56,6 @@ def has_encrypted(obj: Mapping[str, Any], kind: str) -> bool:
     return any(v.encrypted for v in variables(obj, kind))
 
 
-def validate_name(key: str, existing: list[Variable]) -> None:
-    if not _NAME.match(key):
-        raise SpecError(
-            f"invalid name '{key}': use letters, digits and _, not starting with a digit"
-        )
-    if any(v.key == key for v in existing):
-        raise SpecError(f"variable '{key}' already exists: use e to change it")
-
-
-def _payload(vars_: list[Variable], new_secrets: dict[str, str]) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for v in vars_:
-        item: dict[str, Any] = {"key": v.key, "value": new_secrets.get(v.key, v.value)}
-        if v.encrypted:
-            item["encrypted"] = True
-        out.append(item)
-    return out
-
-
 @dataclass(frozen=True)
 class Change:
     """What will be sent: the new object (or body) and the lines for the dialog."""
@@ -84,59 +63,6 @@ class Change:
     body: Any
     summary: list[str]
     done: str  # flash message after success
-
-
-def _with_variables(
-    obj: Mapping[str, Any], kind: str, vars_: list[Variable], secrets: dict[str, str]
-) -> Any:
-    payload = _payload(vars_, secrets)
-    if kind == "project":
-        return payload
-    new = copy.deepcopy(dict(obj))
-    spec = dict(new.get("spec") or {})
-    spec["variables"] = payload
-    new["spec"] = spec
-    return new
-
-
-def add_variable(
-    obj: Mapping[str, Any], kind: str, key: str, value: str, encrypted: bool
-) -> Change:
-    current = variables(obj, kind)
-    validate_name(key, current)
-    new_var = Variable(key, MASK if encrypted else value, encrypted)
-    secrets = {key: value} if encrypted else {}
-    line = f"+ {key} = {MASK} (encrypted)" if encrypted else f"+ {key} = {value}"
-    return Change(
-        _with_variables(obj, kind, [*current, new_var], secrets), [line], f"applied: + {key}"
-    )
-
-
-def change_variable(
-    obj: Mapping[str, Any], kind: str, key: str, value: str, encrypted: bool
-) -> Change:
-    current = variables(obj, kind)
-    old = next((v for v in current if v.key == key), None)
-    if old is None:
-        raise SpecError(f"variable '{key}' does not exist")
-    updated = [
-        Variable(key, MASK if encrypted else value, encrypted) if v.key == key else v
-        for v in current
-    ]
-    secrets = {key: value} if encrypted else {}
-    new_shown = f"{MASK} (encrypted)" if encrypted else value
-    if not old.encrypted and not encrypted and old.value == value:
-        raise SpecError("no changes")
-    line = f"~ {key}: {old.shown} → {new_shown}"
-    return Change(_with_variables(obj, kind, updated, secrets), [line], f"applied: ~ {key}")
-
-
-def delete_variable(obj: Mapping[str, Any], kind: str, key: str) -> Change:
-    current = variables(obj, kind)
-    if not any(v.key == key for v in current):
-        raise SpecError(f"variable '{key}' does not exist")
-    remaining = [v for v in current if v.key != key]
-    return Change(_with_variables(obj, kind, remaining, {}), [f"- {key}"], f"applied: - {key}")
 
 
 # -- triggers --------------------------------------------------------------------

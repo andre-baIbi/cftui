@@ -110,3 +110,22 @@ Feature: Triggers and workflow YAML
     When I press "e"
     Then the editor received a file with mode 0600
     And the edited file no longer exists
+
+  # The probe (2026-12-02) showed that Codefresh saves a resent "*****" as the new value.
+  # A PUT resends the variables, so a pipeline with encrypted variables is never written.
+  @TRG-006 @YAML-007 @critical
+  Scenario Outline: Pipelines with encrypted variables are never written
+    Given pipeline "z_old_1/with-secret" has the variables "A=1, TOKEN=*"
+    And pipeline "z_old_1/with-secret" has a git trigger "nightly" on "acme/app"
+    And write mode was enabled
+    And I opened the <section> of pipeline "z_old_1/with-secret"
+    And the request count is noted
+    When I press "<key>"
+    Then the flash message is "blocked: z_old_1/with-secret has encrypted variables, and a change would overwrite them with *****"
+    And no request is recorded
+
+    Examples:
+      | section  | key   |
+      | triggers | space |
+      | triggers | d     |
+      | workflow | e     |

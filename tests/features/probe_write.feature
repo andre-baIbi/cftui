@@ -22,7 +22,7 @@ Feature: Write probe in the sandbox project
     Given Codefresh keeps resent masked values
     When I run the write probe and type "z_old_1"
     Then the probe output contains "4/4 secret after the masked resend:     KEPT"
-    And the probe output contains "masked_values_verified = true"
+    And the probe output contains "Codefresh now keeps resent secrets"
     And the pipeline "z_old_1/plain" has the variables "A=1" again
 
   @PRB-003 @critical
@@ -31,7 +31,7 @@ Feature: Write probe in the sandbox project
     When I run the write probe and type "z_old_1"
     Then the probe output contains "LOST"
     And the probe output contains "NOT OK"
-    And the probe output does not contain "masked_values_verified = true"
+    And the probe output does not contain "Codefresh now keeps resent secrets"
     And the pipeline "z_old_1/plain" has the variables "A=1" again
 
   # Regression (first real run, 2026-12-02): the removal reused a copy from before the

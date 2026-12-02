@@ -230,11 +230,6 @@ class CodefreshClient:
         data = await self._get_json(f"{API_BASE}/projects/{project_id}")
         return data if isinstance(data, Mapping) else {}
 
-    async def patch_project_variables(self, project_id: str, variables: list[Any]) -> Any:
-        return await self._write(
-            "PATCH", f"{API_BASE}/projects/{project_id}", {"variables": variables}
-        )
-
     async def event_triggers(self, pipeline_id: str) -> list[Mapping[str, Any]]:
         data = await self._get_json(f"{API_BASE}/hermes/triggers/pipeline/{pipeline_id}")
         return [t for t in data if isinstance(t, Mapping)] if isinstance(data, list) else []

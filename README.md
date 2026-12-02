@@ -1,8 +1,9 @@
 # cftui — Codefresh Classic TUI
 
 A k9s-style terminal UI for Codefresh Classic pipelines and builds. It starts read-only.
-Since V2, a DevOps engineer can also change pipeline and project variables, triggers and the
-inline workflow YAML, after enabling read + write mode for the session.
+Since V2, a DevOps engineer can also change git triggers, delete event triggers and edit
+the inline workflow YAML, after enabling read + write mode for the session. Variables can
+be viewed, but not changed (see ADR 0005).
 
 ```
  cftui  ctx:<account>/<user>  [RO]  last success 10:15:07 -03   ?:help  ::cmd  /:filter
@@ -142,7 +143,8 @@ Status arguments for `builds`: `running`, `pending`, `pending-approval`, `succes
 | `enter`       | Open the selected item (project → pipelines → pipeline sections → …) |
 | `1` … `5`     | In a pipeline: builds, workflow, triggers, variables, settings |
 | `v`           | Variables of the selected (or current) project           |
-| `a` / `e` / `d` | Add / change / delete. Works on variables and triggers, and `e` edits the workflow. Read + write mode only |
+| `e`           | Edit the inline workflow in `$EDITOR` (read + write mode only) |
+| `d`           | Delete a trigger (read + write mode only)                |
 | `space`       | Enable or disable a git trigger (read + write mode only) |
 | `esc`         | Clear the filter, or go back one level                   |
 | `/`           | Fuzzy filter of the rows; in a log, search               |
@@ -200,58 +202,37 @@ a filter sends no request.
 by `{oid}`, no query string), outcome, status and duration. A `blocked` row means the
 allow-list refused a request. That indicates a bug, so please report it.
 
-### 7. Change variables, triggers and the workflow (V2)
+### 7. Change triggers and the workflow (V2)
 
 1. Open a pipeline: `:pj`, then the project, then the pipeline. The section selector opens.
 2. Run `:rw` and answer `y`. The header shows `[RW]` and a red banner reads
    `READ + WRITE ENABLED`.
 3. Go to the section you want to change:
-   - **Variables** (`4`): `a` adds a variable, `e` changes the selected one, `d` deletes
-     it. Tick `encrypted` for secrets.
    - **Triggers** (`3`): `space` enables or disables a git trigger, and `d` deletes a
      trigger. Event triggers such as cron can only be deleted.
    - **Workflow** (`2`): `e` opens the YAML in `$VISUAL` / `$EDITOR` (default `vi`). Save
      and quit the editor to continue.
-4. Every change opens a dialog with the request and a summary: `+ C = 3`,
-   `~ A: 1 → 10`, `- B`, or a YAML diff. `y` applies it; `n` or `esc` cancels it.
+4. Every change opens a dialog with the request and a summary (for example
+   `~ trigger on-push: enabled → disabled`, or a YAML diff). `y` applies it; `n` or `esc`
+   cancels it.
 5. `:ro` goes back to read-only.
 
-Project variables open with `v` on a project row.
+**Variables are view only.** Pipeline variables are in section `4`. Project variables
+open with `v` on a project row. Encrypted values show as `*****`, and cftui never reads
+them. To change a variable, use the Codefresh UI.
 
-**Encrypted values are never read.** They show as `*****`. You can replace them, delete
-them or add new ones, but cftui never asks Codefresh for the current value.
+**Why variables are view only, and why some pipelines cannot be written at all:**
+- The API has no way to change one variable. A change must resend the whole pipeline,
+  and the existing secrets go back as `*****`.
+- `tools/probe-write.sh` tested this in the sandbox project `z_old_1` on 2026-12-02.
+  The result was `LOST`: Codefresh saved `*****` as the new value of the secret.
+- Trigger and workflow changes also resend the pipeline. So cftui never writes a pipeline
+  that has encrypted variables, in any mode. Event triggers (cron) are deleted through
+  another endpoint and are not affected.
 
-**Before the first write to a pipeline that has encrypted variables:**
-- A write resends the whole variable list, so the existing secrets go back as `*****`.
-- cftui refuses such writes until you confirm in the sandbox that Codefresh keeps the
-  stored secret in that case.
-
-To confirm it, run the probe. It uses the sandbox project `z_old_1` and picks one of
-its pipelines by itself (preferably one without encrypted variables):
-```bash
-tools/probe-write.sh                          # or: --pipeline z_old_1/<name>
-```
-
-If it prints `OK`, add this to `~/.config/cftui/config.toml`:
-```toml
-[write]
-masked_values_verified = true
-```
-
-The probe only accepts pipelines of the sandbox project `z_old_1`. It works in four
-steps:
-1. It adds a temporary encrypted variable with a random value.
-2. It reads the pipeline back. The value comes as `*****`.
-3. It resends the pipeline unchanged, as cftui would.
-4. It reads the variable decrypted: `KEPT` if the value survived, `LOST` if not. Then it
-   removes the variable.
-
-It asks you to type `z_old_1` before the first write. If a run stops halfway, run
-`tools/probe-write.sh --cleanup`. It removes a leftover `CFTUI_PROBE_SECRET` from the
-pipelines of `z_old_1`.
-
-**Result on 2026-12-02: `LOST`.** Codefresh saves a resent `*****` as the new value. So
-cftui keeps refusing writes to pipelines and projects that have encrypted variables.
+The probe stays available to check this again: `tools/probe-write.sh` (it only runs in
+`z_old_1`). If a run stops halfway, `tools/probe-write.sh --cleanup` removes the leftover
+`CFTUI_PROBE_SECRET`.
 
 **Workflows stored in git** (`specTemplate`) show the repository, path and revision. The
 steps live in that file, so edit them in git.
@@ -419,8 +400,7 @@ Only after `:rw`, these writes are allowed too:
 
 | Method | Path                                    | Used for                                                    |
 |--------|-----------------------------------------|-------------------------------------------------------------|
-| PUT    | `/api/pipelines/{name}`                 | pipeline variables, git triggers, inline workflow           |
-| PATCH  | `/api/projects/{oid}`                   | project variables                                           |
+| PUT    | `/api/pipelines/{name}`                 | git triggers, inline workflow (never for pipelines with encrypted variables) |
 | DELETE | `/api/hermes/triggers/{event}/{oid}`    | event (cron) triggers                                       |
 
 Writes are never retried: a failed write is reported, not repeated. A conflict (409) asks
@@ -452,9 +432,9 @@ cftui does not save logs, screenshots or responses anywhere else.
 - **Referenced YAML content is not shown.** For a workflow stored in git, cftui shows the
   repository, path, revision and context, but not the file content. The endpoint for that
   content is not documented.
-- **The masked round trip is verified for pipelines only.** `tools/probe-write.sh` checks
-  pipelines. Project variables use the same setting, but the API offers no way to read a
-  project secret back for the check.
+- **Variables cannot be changed.** See section 7 and ADR 0005.
+- **Pipelines with encrypted variables cannot be written.** This includes trigger and
+  workflow changes. Event triggers can still be deleted.
 
 - **No live log streaming.** Live logs use undocumented Firebase/websocket transports that
   put credentials in URLs. In v1, a running build shows its steps, and the full log appears

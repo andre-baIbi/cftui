@@ -1,6 +1,6 @@
 # ADR 0004 — V2: writes behind read + write mode
 
-Status: accepted · 2026-12-02 · amends ADR 0002
+Status: accepted · 2026-12-02 · amends ADR 0002 · amended by ADR 0005 (variables view only; no writes to pipelines with secrets)
 
 ## Context
 

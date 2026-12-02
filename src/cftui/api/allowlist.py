@@ -78,7 +78,6 @@ RULES: Final[tuple[Rule, ...]] = (
 # Only used in read + write mode.
 WRITE_RULES: Final[tuple[Rule, ...]] = (
     Rule("pipeline-replace", "/api/pipelines/{name}", frozenset(), method="PUT"),
-    Rule("project-patch", "/api/projects/{oid}", frozenset(), method="PATCH"),
     Rule("event-trigger-delete", "/api/hermes/triggers/{event}/{oid}", frozenset(), "DELETE"),
 )
 

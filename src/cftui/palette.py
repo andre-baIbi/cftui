@@ -174,6 +174,11 @@ def load_palette(path: Path | None = None) -> tuple[Palette, list[str]]:
         ]
 
     warnings = [f"unknown section '{key}'" for key in data if key not in ("palette", "write")]
+    if "write" in data:
+        warnings.append(
+            "[write] is no longer used: cftui never writes pipelines with encrypted "
+            "variables (ADR 0005); remove the section"
+        )
     section = data.get("palette", {})
     if not isinstance(section, dict):
         return DEFAULT_PALETTE, [*warnings, "[palette] must be a table"]

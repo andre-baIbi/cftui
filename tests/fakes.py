@@ -368,16 +368,11 @@ class FakeCodefresh:
                 found.clear()
                 found.update(body)
                 return httpx.Response(200, json=found)
-        if path.startswith("/api/projects/") and method in ("GET", "PATCH"):
+        if path.startswith("/api/projects/") and method == "GET":
             pid = path.rsplit("/", 1)[-1]
             project = next((p for p in self.projects if p["id"] == pid), None)
             if project is None:
                 return httpx.Response(404, json={"message": "project not found"})
-            if method == "PATCH":
-                body = json.loads(request.content)
-                project["variables"] = self._store_vars(
-                    f"project:{project['projectName']}", body.get("variables", [])
-                )
             return httpx.Response(200, json=project)
         if path.startswith("/api/hermes/triggers/pipeline/"):
             return httpx.Response(200, json=self.hermes.get(path.rsplit("/", 1)[-1], []))

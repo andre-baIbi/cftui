@@ -1,6 +1,6 @@
 # cftui plan (v1, V2)
 
-Status: v1 implemented in 0.1.0 · V2 (writes) in 2.0.0, see ADR 0004 · Date: 2026-12-02
+Status: v1 implemented in 0.1.0 · V2 (writes) in 2.0.0, see ADR 0004 · variables view only in 2.1.0, see ADR 0005 · Date: 2026-12-02
 
 ## Goal
 
@@ -70,8 +70,8 @@ parameters, export, multiple accounts, metric aggregates.
 | CFG-001 … CFG-011 | `palette_config.feature` | 0.4.0: palette from `config.toml`, warnings, contrast check |
 | RW-001 … RW-009 | `write_mode.feature` | V2: read + write mode, banner, confirmation, write allow-list |
 | PIPE-001 … PIPE-005 | `pipeline_menu.feature` | V2: pipeline section selector (builds, workflow, triggers, variables, settings) |
-| VAR-001 … VAR-009 | `variables.feature` | V2: pipeline and project variables, secrets never read, masked round-trip gate |
-| TRG-001 … TRG-005, YAML-001 … YAML-006 | `triggers_workflow.feature` | V2: triggers and workflow YAML (view, edit in $EDITOR) |
+| VAR-001, VAR-002, VAR-010, VAR-011 | `variables.feature` | 2.1.0: variables are view only (ADR 0005); VAR-003 … VAR-009 removed with the editing feature |
+| TRG-001 … TRG-006, YAML-001 … YAML-007 | `triggers_workflow.feature` | V2: triggers and workflow YAML (view, edit in $EDITOR) |
 | PRB-001 … PRB-007 | `probe_write.feature` | V2: tools/probe-write.sh against a curl stand-in (KEPT / LOST, sandbox only, key never in argv) |
 | SF-001 … SF-014 | `saved_filters.feature` | 0.5.0: saved default filter per screen (`:save-filter`, `:clear-filter`, `:filters`) |
 | RO-009, VIEW-001, PAG-004, NAV-005 … NAV-008, FR-004, LOG-012, SRCH-003, KEY-011 | `views.feature`, `keys.feature` | 0.3.0: behaviours that had no scenario before |
