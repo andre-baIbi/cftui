@@ -10,11 +10,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual import on
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.widgets import DataTable, Input, Static
+from textual.containers import Vertical
+from textual.widgets import DataTable, Input, LoadingIndicator, Static
 
 from cftui import commands
 from cftui.api.allowlist import ReadOnlyViolation
@@ -29,6 +31,7 @@ from cftui.api.models import (
     Step,
     fmt_age,
     fmt_duration,
+    fmt_tags,
 )
 from cftui.fuzzy import fuzzy_filter
 from cftui.redact import Redactor, write_crash_report
@@ -62,6 +65,14 @@ KEY_HELP: tuple[tuple[str, str], ...] = (
 )
 
 RESOURCE_VIEWS = frozenset({"projects", "pipelines", "builds", "steps"})
+LOADING_NOUNS = {
+    "projects": "projects",
+    "pipelines": "pipelines",
+    "builds": "builds",
+    "steps": "steps",
+    "logs": "log",
+}
+MAX_COLUMN_WIDTH = 80
 
 
 @dataclass(frozen=True)
@@ -115,6 +126,29 @@ class ResourceTable(DataTable[Any]):
     ]
 
 
+def _plain(cell: Any) -> str:
+    return cell.plain if isinstance(cell, Text) else str(cell)
+
+
+def _name_and_tags(item: Project | Pipeline) -> str:
+    return " ".join((item.name, *item.tags))
+
+
+class LoadingPane(Vertical, can_focus=True):
+    """Shown instead of a view until its first load succeeds (or fails)."""
+
+    BINDINGS: ClassVar[list[Binding]] = [  # type: ignore[assignment]
+        Binding("colon", "app.open_prompt(':')", "command", show=False),
+        Binding("question_mark", "app.open_view('help')", "help", show=False),
+        Binding("escape", "app.go_back", "back", show=False),
+        Binding("r", "app.refresh_now", "refresh", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        yield LoadingIndicator(id="spinner")
+        yield Static(id="loading-text")
+
+
 class CfTui(App[None]):
     TITLE = "cftui"
     ENABLE_COMMAND_PALETTE = False
@@ -124,6 +158,9 @@ class CfTui(App[None]):
     #title { height: 1; color: $accent; padding: 0 1; }
     #table { height: 1fr; border: none; }
     #log { height: 1fr; }
+    #loading { height: 1fr; align: center middle; }
+    #spinner { height: 1; }
+    #loading-text { width: 100%; text-align: center; color: $text-muted; }
     #prompt { height: 1; border: none; padding: 0 1; display: none; }
     #prompt.-visible { display: block; }
     #flash { height: 1; padding: 0 1; color: $warning; }
@@ -186,6 +223,7 @@ class CfTui(App[None]):
         yield Static(id="title")
         yield ResourceTable(id="table", cursor_type="row", zebra_stripes=False)
         yield LogView(id="log")
+        yield LoadingPane(id="loading")
         yield Input(id="prompt")
         yield Static(id="flash")
         yield Static(id="crumbs")
@@ -209,7 +247,7 @@ class CfTui(App[None]):
         self.run_worker(self._load_identity(), group="identity")
         self.render_view()
         self.refresh_source(self.scope)
-        self.table.focus()
+        self._focus_view()
 
     # -- status / header ----------------------------------------------------
     def flash(self, text: str, level: str = "info") -> None:
@@ -246,7 +284,7 @@ class CfTui(App[None]):
         self.query_one("#header", Static).update(header)
 
         title = f"─ {self.scope.title}"
-        if self.scope.view in RESOURCE_VIEWS:
+        if self.scope.view in RESOURCE_VIEWS and self.load_state(self.scope) is None:
             title += f"[{len(self._row_keys)}]"
         if self.scope.filter:
             title += f" </{self.scope.filter}>"
@@ -318,6 +356,9 @@ class CfTui(App[None]):
         fresh.start(self.clock())
         self.update_chrome()
         self.run_worker(self._refresh(scope, key, interval), group=key, exclusive=True)
+        if scope.view == "projects" and not self.service.pipelines:
+            # Pipeline counts load in the background; projects show as soon as they arrive.
+            self.refresh_source(Scope("pipelines"))
 
     async def _refresh(self, scope: Scope, key: str, interval: float) -> None:
         fresh = self.service.fresh(key, interval)
@@ -332,22 +373,22 @@ class CfTui(App[None]):
             log.info("refresh %s failed: %s", key, exc.reason)
         else:
             fresh.succeed(self.clock())
-        current = self._source(self.scope)
-        if current is not None and current[0] == key:
+        if key in self._dependencies(self.scope):
             self.render_view()
         else:
             self.update_chrome()
 
+    def _dependencies(self, scope: Scope) -> set[str]:
+        source = self._source(scope)
+        keys = {source[0]} if source else set()
+        if scope.view == "projects":
+            keys.add("pipelines")
+        return keys
+
     def _loader(self, scope: Scope) -> Callable[[], Awaitable[Any]]:
         service = self.service
         if scope.view == "projects":
-
-            async def load_projects() -> None:
-                await service.load_projects()
-                if not service.pipelines:
-                    await service.load_pipelines()
-
-            return load_projects
+            return service.load_projects
         if scope.view == "pipelines":
             return service.load_pipelines
         if scope.view == "builds":
@@ -388,16 +429,52 @@ class CfTui(App[None]):
         self.update_chrome()
 
     # -- rendering ----------------------------------------------------------
+    def load_state(self, scope: Scope) -> tuple[str, str] | None:
+        """("loading" | "error", text) until the first load of *scope* succeeds."""
+        noun = LOADING_NOUNS.get(scope.view)
+        source = self._source(scope)
+        if noun is None or source is None:
+            return None
+        if scope.view == "logs" and scope.build and scope.build.id in self.service.logs:
+            return None
+        fresh = self.service.fresh(*source)
+        if fresh.last_success is not None:
+            return None
+        if fresh.error and not fresh.refreshing:
+            return "error", f"Could not load {noun}: {fresh.error} · press r to retry"
+        return "loading", f"Loading {noun}…"
+
     def render_view(self) -> None:
         scope = self.scope
         is_log = scope.view == "logs"
-        self.table.set_class(is_log, "hidden")
-        self.log_view.set_class(not is_log, "hidden")
+        state = self.load_state(scope)
+        pane = self.query_one("#loading", LoadingPane)
+        pane.display = state is not None
+        self.table.display = not is_log and state is None
+        self.log_view.display = is_log and state is None
+        if state is not None:
+            self.query_one("#spinner", LoadingIndicator).display = state[0] == "loading"
+            self.query_one("#loading-text", Static).update(state[1])
         if is_log:
             self._render_log(scope)
         else:
             self._render_table(scope)
+        self._focus_view()
         self.update_chrome()
+
+    def _focus_view(self, *, from_prompt: bool = False) -> None:
+        if not from_prompt and self.query_one("#prompt", Input).has_focus:
+            return
+        pane = self.query_one("#loading", LoadingPane)
+        if pane.display:
+            target: Any = pane
+        elif self.scope.view == "logs":
+            target = self.log_view
+        else:
+            target = self.table
+        # Always request focus: an earlier request may still be pending (focus is applied
+        # later), and the last request must win.
+        target.focus(scroll_visible=False)
 
     def _render_log(self, scope: Scope) -> None:
         build = scope.build
@@ -436,21 +513,22 @@ class CfTui(App[None]):
         rows: list[tuple[Any, ...]]
         if scope.view == "projects":
             items: list[Any] = service.projects
-            if scope.text_filter:
-                items = fuzzy_filter(scope.text_filter, items, lambda p: p.name)
-            if scope.filter:
-                items = fuzzy_filter(scope.filter, items, lambda p: p.name)
-            counts = {p.id: len(service.pipelines_for(p)) for p in items}
-            rows = [(p.name, str(counts[p.id])) for p in items]
-            return ["NAME", "PIPELINES"], rows, items
+            for query in (scope.text_filter, scope.filter):
+                if query:
+                    items = fuzzy_filter(query, items, _name_and_tags)
+            loaded = self.service.fresh("pipelines", INTERVALS_S["pipelines"]).last_success
+            rows = [
+                (p.name, str(len(service.pipelines_for(p))) if loaded else "…", fmt_tags(p.tags))
+                for p in items
+            ]
+            return ["NAME", "PIPELINES", "TAGS"], rows, items
         if scope.view == "pipelines":
             items = service.pipelines_for(scope.project)
-            if scope.text_filter:
-                items = fuzzy_filter(scope.text_filter, items, lambda p: p.name)
-            if scope.filter:
-                items = fuzzy_filter(scope.filter, items, lambda p: p.name)
-            rows = [(p.name, p.project or "-") for p in items]
-            return ["NAME", "PROJECT"], rows, items
+            for query in (scope.text_filter, scope.filter):
+                if query:
+                    items = fuzzy_filter(query, items, _name_and_tags)
+            rows = [(p.short_name, p.project or "-", fmt_tags(p.tags)) for p in items]
+            return ["NAME", "PROJECT", "TAGS"], rows, items
         if scope.view == "builds":
             pager = service.pagers.get(
                 builds_key(scope.status, scope.pipeline.id if scope.pipeline else None)
@@ -534,9 +612,14 @@ class CfTui(App[None]):
         columns, rows, keys = self._rows(scope)
         cursor = table.cursor_row if table.row_count else 0
         table.clear(columns=True)
-        table.add_columns(*columns)
+        # Fixed widths computed from the data. With auto widths, rows added right after the
+        # columns could render with the header widths ("auto  automac…", UI-005).
+        for index, label in enumerate(columns):
+            width = max([cell_len(label)] + [cell_len(_plain(row[index])) for row in rows])
+            table.add_column(label, width=min(width, MAX_COLUMN_WIDTH))
         for row in rows:
             table.add_row(*row)
+        table.refresh()
         self._row_keys = keys
         if rows:
             table.move_cursor(row=min(cursor, len(rows) - 1), animate=False)
@@ -553,13 +636,12 @@ class CfTui(App[None]):
 
     def _after_navigation(self) -> None:
         self.table.move_cursor(row=0, animate=False)
-        self.render_view()
         source = self._source(self.scope)
         if source is not None:
             fresh = self.service.fresh(*source)
             if fresh.last_success is None or self.scope.view in ("builds", "steps"):
                 self.refresh_source(self.scope)
-        (self.log_view if self.scope.view == "logs" else self.table).focus()
+        self.render_view()
 
     def selected(self) -> Any:
         table = self.table
@@ -618,10 +700,11 @@ class CfTui(App[None]):
         if len(self.scopes) > 1:
             self.scopes.pop()
             self.render_view()
-            (self.log_view if self.scope.view == "logs" else self.table).focus()
+            self._focus_view()
 
     def action_refresh_now(self) -> None:
         self.refresh_source(self.scope)
+        self.render_view()
 
     def action_open_log(self) -> None:
         scope = self.scope
@@ -646,7 +729,7 @@ class CfTui(App[None]):
     def _close_prompt(self) -> None:
         prompt = self.query_one("#prompt", Input)
         prompt.remove_class("-visible")
-        (self.log_view if self.scope.view == "logs" else self.table).focus()
+        self._focus_view(from_prompt=True)
 
     def on_key(self, event: Any) -> None:
         prompt = self.query_one("#prompt", Input)

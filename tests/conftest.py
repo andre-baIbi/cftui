@@ -101,6 +101,10 @@ class World:
 
     def settle(self, rounds: int = 3) -> None:
         assert self.app is not None and self.pilot is not None
+        if self.fake.holds:  # a held response keeps a worker busy: do not wait for it
+            for _ in range(rounds * 2):
+                self.run(self.pilot.pause(0.01))
+            return
         for _ in range(rounds):
             self.run(self.pilot.pause())
             self.run(self.app.workers.wait_for_complete())
@@ -185,8 +189,8 @@ def _type_command(world: World, text: str) -> None:
     world.command(text)
 
 
-@given(parsers.parse('I pressed "{key}"'))
-@when(parsers.parse('I press "{key}"'))
+@given(parsers.re(r'I pressed "(?P<key>[^"]+)"$'))
+@when(parsers.re(r'I press "(?P<key>[^"]+)"$'))
 def _press(world: World, key: str) -> None:
     world.start_app()
     world.press(key)
@@ -203,3 +207,21 @@ def _no_request(world: World) -> None:
 def _flash_is(world: World, text: str) -> None:
     assert world.app is not None
     assert world.app.flash_text == text
+
+
+@given(parsers.parse('I pressed "/" and typed "{text}"'))
+@when(parsers.parse('I press "/" and type "{text}"'))
+def _slash_type(world: World, text: str) -> None:
+    world.start_app()
+    world.press("slash", *list(text), "enter")
+
+
+@then(parsers.parse('the table shows only "{name}"'))
+def _table_only(world: World, name: str) -> None:
+    assert [r[0] for r in world.table_rows()] == [name]
+
+
+@given("the request count is noted")
+def _note_count(world: World) -> None:
+    world.vars["request_baseline"] = len(world.fake.requests)
+    world.vars["audit_baseline"] = len(world.audit.sent())

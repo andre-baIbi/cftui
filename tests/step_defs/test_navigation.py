@@ -2,18 +2,12 @@ from __future__ import annotations
 
 import re
 
-from pytest_bdd import given, parsers, scenarios, then
+from pytest_bdd import parsers, scenarios, then
 
 from cftui import commands
 from tests.conftest import World
 
 scenarios("navigation.feature")
-
-
-@given("the request count is noted")
-def note_count(world: World) -> None:
-    world.vars["request_baseline"] = len(world.fake.requests)
-    world.vars["audit_baseline"] = len(world.audit.sent())
 
 
 @then(parsers.parse('the "{view}" view is shown with its breadcrumb'))

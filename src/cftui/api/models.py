@@ -96,10 +96,23 @@ def fmt_age(moment: datetime | None, now: datetime) -> str:
     return f"{seconds // 86400}d"
 
 
+def _tags(value: Any) -> tuple[str, ...]:
+    if isinstance(value, str):
+        value = value.split(",")
+    if not isinstance(value, list | tuple):
+        return ()
+    return tuple(str(t).strip() for t in value if str(t).strip())
+
+
+def fmt_tags(tags: tuple[str, ...]) -> str:
+    return ", ".join(tags) if tags else "-"
+
+
 @dataclass(frozen=True)
 class Project:
     id: str
     name: str
+    tags: tuple[str, ...] = ()
     raw: JSON = field(repr=False, compare=False, default_factory=dict)
 
     @classmethod
@@ -107,6 +120,7 @@ class Project:
         return cls(
             id=str(_first(data, "id", "_id", default="")),
             name=str(_first(data, "projectName", "name", default="?")),
+            tags=_tags(data.get("tags")),
             raw=data,
         )
 
@@ -117,18 +131,29 @@ class Pipeline:
     name: str
     project: str
     project_id: str
+    tags: tuple[str, ...] = ()
     raw: JSON = field(repr=False, compare=False, default_factory=dict)
+
+    @property
+    def short_name(self) -> str:
+        """The pipeline name without its "<project>/" prefix."""
+        if self.project and self.name.startswith(f"{self.project}/"):
+            return self.name[len(self.project) + 1 :]
+        return self.name.split("/", 1)[-1]
 
     @classmethod
     def parse(cls, data: JSON) -> Pipeline:
         meta: JSON = data.get("metadata") or data
         name = str(_first(meta, "name", "fullName", default="?"))
         project = str(_first(meta, "project", default=name.split("/")[0] if "/" in name else ""))
+        labels = meta.get("labels")
+        tags = labels.get("tags") if isinstance(labels, Mapping) else meta.get("tags")
         return cls(
             id=str(_first(meta, "id", "_id", default="")),
             name=name,
             project=project,
             project_id=str(_first(meta, "projectId", default="")),
+            tags=_tags(tags),
             raw=data,
         )
 

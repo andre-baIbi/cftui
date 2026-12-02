@@ -19,7 +19,7 @@ Feature: Search, filters and paging
     And I typed ":pipelines"
     And the request count is noted
     When I press "/" and type "front"
-    Then the table shows only "web/frontend"
+    Then the table shows only "frontend"
     And no request is recorded
 
   @FLT-001 @FLT-002 @high

@@ -17,7 +17,7 @@ from cftui.token import Secret
 
 log = logging.getLogger("cftui.http")
 
-USER_AGENT = "cftui/0.1 (read-only)"
+USER_AGENT = "cftui/0.2 (read-only)"
 
 
 class ReadOnlyTransport(httpx.AsyncBaseTransport):

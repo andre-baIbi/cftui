@@ -214,3 +214,25 @@ def test_tui_crash_output_has_no_locals_and_report_is_redacted(tmp_path: Path) -
     assert "SECRETVALUE" not in shown and "Redacted report" in shown
     report = next(tmp_path.glob("crash-*.txt")).read_text()
     assert "SECRETVALUE" not in report and "RuntimeError" in report
+
+
+def test_tags_and_short_names_are_parsed_tolerantly() -> None:
+    from cftui.api.models import Pipeline, Project, fmt_tags
+
+    project = Project.parse({"id": "1", "projectName": "infra", "tags": ["aws", " prod ", ""]})
+    assert project.tags == ("aws", "prod")
+    assert Project.parse({"id": "2", "projectName": "x"}).tags == ()
+    pipe = Pipeline.parse(
+        {
+            "metadata": {
+                "id": "3",
+                "name": "infra/a/b",
+                "project": "infra",
+                "labels": {"tags": ["ops"]},
+            }
+        }
+    )
+    assert pipe.short_name == "a/b"
+    assert pipe.tags == ("ops",)
+    assert Pipeline.parse({"metadata": {"id": "4", "name": "lonely"}}).short_name == "lonely"
+    assert fmt_tags(()) == "-" and fmt_tags(("a", "b")) == "a, b"

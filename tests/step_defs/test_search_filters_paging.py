@@ -38,27 +38,10 @@ def search_time(world: World, ms: int) -> None:
     assert world.vars["elapsed_ms"] < ms, world.vars["elapsed_ms"]
 
 
-@given("the request count is noted")
-def note_count(world: World) -> None:
-    world.vars["request_baseline"] = len(world.fake.requests)
-    world.vars["audit_baseline"] = len(world.audit.sent())
-
-
-@when(parsers.parse('I press "/" and type "{text}"'))
-def slash_type(world: World, text: str) -> None:
-    world.press("slash", *list(text), "enter")
-
-
-@then(parsers.parse('the table shows only "{name}"'))
-def table_only(world: World, name: str) -> None:
-    rows = world.table_rows()
-    assert [r[0] for r in rows] == [name]
-
-
 @when(parsers.parse('I open the pipeline "{name}"'))
 def open_pipeline(world: World, name: str) -> None:
     rows = [r[0] for r in world.table_rows()]
-    index = rows.index(name)
+    index = rows.index(name.split("/", 1)[-1])  # the NAME column omits the project
     world.press(*(["down"] * index), "enter")
     assert world.app is not None and world.app.scope.view == "builds"
 

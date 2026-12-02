@@ -6,6 +6,7 @@ reaches the network. Data shapes follow the official CLI/SDK usage.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 from collections import defaultdict
@@ -45,17 +46,24 @@ class FakeCodefresh:
     failures: dict[str, list[Any]] = field(default_factory=lambda: defaultdict(list))
     headers: dict[str, dict[str, str]] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
+    holds: dict[str, asyncio.Event] = field(default_factory=dict)
     user: dict[str, Any] = field(
         default_factory=lambda: {"userName": "abalbi", "activeAccountName": "sandbox"}
     )
 
     # -- builders -------------------------------------------------------------
-    def add_project(self, name: str) -> str:
+    def add_project(self, name: str, tags: list[str] | None = None) -> str:
+        existing = next((p for p in self.projects if p["projectName"] == name), None)
+        if existing is not None:
+            existing["tags"] = tags or []
+            return str(existing["id"])
         pid = oid(f"p{name}")
-        self.projects.append({"id": pid, "projectName": name})
+        self.projects.append({"id": pid, "projectName": name, "tags": tags or []})
         return pid
 
-    def add_pipeline(self, name: str, project: str | None = None) -> str:
+    def add_pipeline(
+        self, name: str, project: str | None = None, tags: list[str] | None = None
+    ) -> str:
         project = project or name.split("/")[0]
         project_id = next((p["id"] for p in self.projects if p["projectName"] == project), "")
         if not project_id:
@@ -68,6 +76,7 @@ class FakeCodefresh:
                     "name": name,
                     "project": project,
                     "projectId": project_id,
+                    "labels": {"tags": tags or []},
                 },
                 "spec": {"variables": [{"key": "SECRET", "value": "*****", "encrypted": True}]},
             }
@@ -174,6 +183,13 @@ class FakeCodefresh:
         return [r for r in self.requests if path is None or r.url.path == path]
 
     # -- router ---------------------------------------------------------------
+    def hold(self, path: str) -> None:
+        """Hold every response for *path* until release() is called."""
+        self.holds[path] = asyncio.Event()
+
+    def release(self, path: str) -> None:
+        self.holds.pop(path).set()
+
     def router(self) -> respx.MockRouter:
         router = respx.MockRouter(assert_all_called=False, assert_all_mocked=True)
         router.route(host="g.codefresh.io").mock(side_effect=self._api)
@@ -195,8 +211,11 @@ class FakeCodefresh:
         headers = self.headers.get(f"{request.url.path}:{outcome}", {})
         return httpx.Response(int(outcome), json={"message": "simulated"}, headers=headers)
 
-    def _api(self, request: httpx.Request) -> httpx.Response:
+    async def _api(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        gate = self.holds.get(request.url.path)
+        if gate is not None:
+            await gate.wait()
         queued = self._queued(request)
         if queued is not None:
             return queued
