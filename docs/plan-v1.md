@@ -63,6 +63,7 @@ parameters, export, multiple accounts, metric aggregates.
 | NAV-001 … NAV-004 | `navigation.feature` | |
 | SRCH-001, FLT-001, FLT-002, PAG-001, PAG-003 | `search_filters_paging.feature` | |
 | LOG-001, 002, 004, 005 (@perf), 008, 009, 011 | `logs.feature` | |
+| UI-001 … UI-005 | `tables.feature` | Added in 0.2.0: tags, short pipeline names, loading screen, complete rows |
 | MET-002, MET-003 | `tests/unit/test_core.py` | |
 
 ## Next (v1.1 candidates)

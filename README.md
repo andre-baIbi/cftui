@@ -15,7 +15,8 @@ A read-only, k9s-style terminal UI for Codefresh Classic pipelines and builds.
 - **Read-only by construction.** Every request passes an allow-list in the HTTP transport.
   Anything else is refused before the network, including the mutating GET endpoints
   (`/builds/rebuild/{id}`, `.../pending-approval/approve|deny`).
-- **One table per screen**, colon commands, `/` fuzzy filter, `esc` to go back.
+- **One table per screen**, colon commands, `/` fuzzy filter (names and tags), `esc` to go back.
+- **Loading screen** on the first load of a view, instead of an empty table.
 - **Freshness on every view.** Each view shows when its data was last loaded. A failed refresh
   keeps the old data and marks it `STALE` with the reason.
 - **Full build logs.** One step-ordered log for a finished build, with search. Logs up to
@@ -29,8 +30,19 @@ A read-only, k9s-style terminal UI for Codefresh Classic pipelines and builds.
 
 - WSL (Ubuntu) on Windows, or any Linux/macOS shell
 - Python 3.12 or later
-- [uv](https://docs.astral.sh/uv/). Install it with
-  `curl -LsSf https://astral.sh/uv/install.sh | sh`.
+- [uv](https://docs.astral.sh/uv/). It also installs Python 3.12 for you if WSL has an
+  older version. Install it with one of:
+  - `curl -LsSf https://astral.sh/uv/install.sh | sh` (official installer)
+  - `sudo apt install -y pipx && pipx ensurepath && pipx install uv` (if astral.sh is blocked)
+
+  Then open a new shell and check with `uv --version`.
+
+  Without uv (needs Python ≥ 3.12):
+  ```bash
+  python3 -m venv ~/.venvs/cftui
+  ~/.venvs/cftui/bin/pip install /mnt/c/Users/abalbi/Projetos/codefresh-tui
+  mkdir -p ~/.local/bin && ln -sf ~/.venvs/cftui/bin/cftui ~/.local/bin/cftui
+  ```
 - A Codefresh API key. The token file is created in step 3.
 
 ### 2. Install
@@ -45,6 +57,11 @@ cftui --version
 ```
 
 If `cftui` is not found, run `uv tool update-shell` and then open a new shell.
+
+`uv tool install .` must run in the folder that contains `pyproject.toml`. If an archive
+extracted into `codefresh-tui/codefresh-tui`, use the inner folder.
+
+To update after pulling changes: `uv tool install --reinstall .`
 
 ### 3. Store the API key
 
@@ -159,6 +176,25 @@ account data, so do not share them as they are. `tools/scrub.py probes-out tests
 makes sanitized copies for test fixtures. Review them before you commit them.
 
 ---
+
+## Columns
+
+| View      | Columns                                                   |
+|-----------|-----------------------------------------------------------|
+| projects  | NAME, PIPELINES (`…` while pipelines load), TAGS          |
+| pipelines | NAME (without the `<project>/` prefix), PROJECT, TAGS     |
+| builds    | STATUS, PIPELINE, BRANCH, SHA, TRIGGER, QUEUE, RUN, AGE   |
+| steps     | NAME, STATUS, DURATION, ATTEMPT                           |
+
+`-` in TAGS means the item has no tags.
+
+## Loading screen
+
+The first time a view loads, it shows `Loading <view>…` until the data arrives. If that
+first load fails, the screen shows the reason, for example
+`Could not load builds: 503 Service Unavailable · press r to retry`.
+
+Later refreshes keep the data on screen, and the title shows `refreshing`.
 
 ## Reading the freshness indicator
 
