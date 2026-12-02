@@ -1,7 +1,7 @@
 [project]
 name = "cftui"
-version = "0.5.0"
-description = "Read-only, k9s-style terminal UI for Codefresh Classic"
+version = "2.0.0"
+description = "k9s-style terminal UI for Codefresh Classic (read-only by default, read + write on demand)"
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "Proprietary" }
@@ -10,6 +10,7 @@ dependencies = [
     "httpx>=0.29,<0.30",
     "rapidfuzz>=3.14,<4",
     "platformdirs>=4,<5",
+    "pyyaml>=6,<7",
 ]
 
 [project.scripts]
@@ -24,6 +25,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "pytest-cov>=7.1.0",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [build-system]

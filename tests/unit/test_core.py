@@ -30,10 +30,26 @@ def test_only_the_factory_builds_http_clients() -> None:
     assert offenders == []
 
 
-def test_source_has_no_write_http_calls() -> None:
-    pattern = re.compile(r"\.(post|put|patch|delete)\(|method=['\"](POST|PUT|PATCH|DELETE)")
+def test_writes_only_go_through_the_client_write_method() -> None:
+    """V2: writes exist, but only CodefreshClient._write may send them (ADR 0004)."""
+    raw = re.compile(r"\.(post|put|patch|delete|request)\(")
     for path in SRC.rglob("*.py"):
-        assert not pattern.search(path.read_text()), path
+        text = path.read_text()
+        if path.name in ("client.py", "allowlist.py"):
+            continue
+        assert not raw.search(text.replace("self.filters.remove(", "")), path
+    client = (SRC / "api" / "client.py").read_text()
+    assert client.count("self._http.request(") == 1  # inside _write only
+
+
+def test_write_rules_never_run_or_destroy_builds_or_pipelines() -> None:
+    from cftui.api.allowlist import WRITE_RULES
+
+    assert {r.method for r in WRITE_RULES} <= {"PUT", "PATCH", "DELETE"}
+    for rule in WRITE_RULES:
+        assert not re.search(r"run|rebuild|approve|deny|terminate|progress|builds", rule.template)
+        assert not (rule.method == "DELETE" and rule.template.startswith("/api/pipelines"))
+        assert not (rule.method == "DELETE" and rule.template.startswith("/api/projects"))
 
 
 def test_every_rule_is_a_read_endpoint() -> None:

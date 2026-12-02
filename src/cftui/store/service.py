@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
+from typing import Any
 
 from cftui.api.client import CodefreshClient
 from cftui.api.errors import ApiError
 from cftui.api.models import Build, Pipeline, Project, Step
 from cftui.logs.assemble import AssembledLog, assemble
+from cftui.spec import Trigger, event_triggers
 from cftui.store.freshness import Freshness
 from cftui.store.pager import BuildPager
 
@@ -45,6 +47,10 @@ class DataService:
         self.freshness: dict[str, Freshness] = {}
         # pipeline id -> all-time build count; None when the API gave no usable total
         self.build_counts: dict[str, int | None] = {}
+        # V2: full objects for the pipeline sections and project variables
+        self.pipeline_objs: dict[str, Mapping[str, Any]] = {}  # by pipeline name
+        self.project_objs: dict[str, Mapping[str, Any]] = {}  # by project id
+        self.events: dict[str, list[Trigger] | None] = {}  # by pipeline id; None: failed
 
     # -- freshness ----------------------------------------------------------
     def fresh(self, key: str, interval_s: float) -> Freshness:
@@ -107,6 +113,23 @@ class DataService:
                 self.build_counts[pipeline.id] = None
 
         await asyncio.gather(*(one(p) for p in pipelines))
+
+    async def load_pipeline(self, pipeline: Pipeline) -> Mapping[str, Any]:
+        """Full pipeline, its event triggers and its build count (V2 sections)."""
+        obj = await self.client.get_pipeline(pipeline.name)
+        self.pipeline_objs[pipeline.name] = obj
+        try:
+            self.events[pipeline.id] = event_triggers(await self.client.event_triggers(pipeline.id))
+        except ApiError:
+            self.events[pipeline.id] = None
+        if pipeline.id not in self.build_counts:
+            await self.load_build_counts([pipeline])
+        return obj
+
+    async def load_project(self, project_id: str) -> Mapping[str, Any]:
+        obj = await self.client.get_project(project_id)
+        self.project_objs[project_id] = obj
+        return obj
 
     async def load_steps(self, build_id: str) -> list[Step]:
         self.steps[build_id] = await self.client.get_steps(build_id)

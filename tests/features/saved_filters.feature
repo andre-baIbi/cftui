@@ -125,16 +125,18 @@ Feature: Saved filters
     Given pipeline "api/deploy" has a build "b1" committed by "maria" and run by "andre"
     And pipeline "api/deploy" has a build "b2" committed by "joao" and run by "ci-bot"
     And I opened the row "deploy"
+    And I opened the row "builds"
     When I type ":save-filter ci-bot" and press enter
     And I press "escape"
     And I press "escape"
-    And I open the row "deploy"
+    And I open the row "builds"
     Then the table shows 1 rows
 
   @SF-014 @low
   Scenario: Screens without a stable identity cannot save a filter
     Given pipeline "api/deploy" has a build "b1" committed by "maria" and run by "andre"
     And I opened the row "deploy"
+    And I opened the row "builds"
     And I pressed "enter"
     When I type ":save-filter main" and press enter
     Then the flash message is "filters can be saved in the projects, pipelines and builds views"

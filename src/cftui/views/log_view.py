@@ -33,6 +33,7 @@ class LogView(ScrollView, can_focus=True):
         Binding("question_mark", "app.open_view('help')", "help", show=False),
         Binding("escape", "app.go_back", "back", show=False),
         Binding("r", "app.refresh_now", "refresh", show=False),
+        Binding("e", "app.edit_item", "edit", show=False),
     ]
 
     def __init__(self, *, id: str | None = None) -> None:

@@ -100,7 +100,7 @@ def help_has_no_mutation(world: World) -> None:
     world.command("help")
     text = " ".join(" ".join(row) for row in world.table_rows()).lower()
     assert "quit" in text
-    for word in ("restart", "rebuild", "run", "terminate", "approve", "deny", "trigger"):
+    for word in ("restart", "rebuild", "run", "terminate", "approve", "deny"):
         assert not re.search(rf"\b{word}\b", text), word
 
 

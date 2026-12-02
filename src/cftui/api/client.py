@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -68,10 +69,40 @@ class CodefreshClient:
         self._on_throttle = on_throttle or (lambda _active: None)
         self._semaphore = asyncio.Semaphore(4)
 
+    @property
+    def guard(self) -> Guard:
+        return self._guard
+
     async def aclose(self) -> None:
         await self._http.aclose()
 
     # -- core ---------------------------------------------------------------
+    async def _write(self, method: str, url: str, body: Any | None = None) -> Any:
+        """Send one write. Never retried: a failed write is reported, not repeated."""
+        async with self._semaphore:
+            try:
+                response = await self._http.request(method, url, json=body)
+            except httpx.TimeoutException as exc:
+                raise ApiError("timeout", "timeout: the change may or may not be applied") from exc
+            except httpx.TransportError as exc:
+                raise ApiError("network", f"network error: {type(exc).__name__}") from exc
+        if response.status_code < 400:
+            try:
+                return response.json() if response.content else None
+            except ValueError:
+                return None
+        if response.status_code == 409:
+            raise ApiError(
+                "conflict",
+                "the pipeline changed elsewhere; press r to reload and try again",
+                409,
+            )
+        error = error_for_status(response.status_code)
+        detail = _message(response)
+        if detail and response.status_code in (400, 422):
+            error = ApiError(error.kind, f"{error.message}: {detail}", response.status_code)
+        raise error
+
     async def _get_json(self, url: str, params: Mapping[str, Any] | None = None) -> Any:
         clean = {k: v for k, v in (params or {}).items() if v not in (None, "")}
         async with self._semaphore:
@@ -186,6 +217,32 @@ class CodefreshClient:
             int(total) if isinstance(total, int | float) and not isinstance(total, bool) else None
         )
 
+    # -- V2: pipeline, project, triggers ------------------------------------
+    async def get_pipeline(self, name: str) -> Mapping[str, Any]:
+        """Full pipeline object (metadata + spec). Encrypted values come back as *****."""
+        data = await self._get_json(f"{API_BASE}/pipelines/{pipeline_path(name)}")
+        return data if isinstance(data, Mapping) else {}
+
+    async def replace_pipeline(self, name: str, pipeline: Mapping[str, Any]) -> Any:
+        return await self._write("PUT", f"{API_BASE}/pipelines/{pipeline_path(name)}", pipeline)
+
+    async def get_project(self, project_id: str) -> Mapping[str, Any]:
+        data = await self._get_json(f"{API_BASE}/projects/{project_id}")
+        return data if isinstance(data, Mapping) else {}
+
+    async def patch_project_variables(self, project_id: str, variables: list[Any]) -> Any:
+        return await self._write(
+            "PATCH", f"{API_BASE}/projects/{project_id}", {"variables": variables}
+        )
+
+    async def event_triggers(self, pipeline_id: str) -> list[Mapping[str, Any]]:
+        data = await self._get_json(f"{API_BASE}/hermes/triggers/pipeline/{pipeline_id}")
+        return [t for t in data if isinstance(t, Mapping)] if isinstance(data, list) else []
+
+    async def delete_event_trigger(self, event: str, pipeline_id: str) -> Any:
+        url = f"{API_BASE}/hermes/triggers/{quote(event, safe='')}/{pipeline_id}"
+        return await self._write("DELETE", url)
+
     async def get_build(self, build_id: str) -> Build:
         return Build.parse(await self._get_json(f"{API_BASE}/builds/{build_id}"))
 
@@ -207,3 +264,18 @@ class CodefreshClient:
         self._guard.permit_signed_url(str(url))
         data = await self._get_json(str(url))
         return data if isinstance(data, Mapping) else {}
+
+
+def pipeline_path(name: str) -> str:
+    """URL path segment for a pipeline name: "project/pipeline" -> "project%2Fpipeline"."""
+    return quote(name, safe="")
+
+
+def _message(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except ValueError:
+        return ""
+    if isinstance(body, Mapping):
+        return str(body.get("message") or body.get("error") or "")[:200]
+    return ""

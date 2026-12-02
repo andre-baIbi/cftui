@@ -1,6 +1,6 @@
 # ADR 0002 — Read-only guarantee in the HTTP transport
 
-Status: accepted · 2026-12-02
+Status: accepted · 2026-12-02 · amended by ADR 0004 (V2 writes behind read + write mode)
 
 ## Context
 

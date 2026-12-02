@@ -54,10 +54,13 @@ Feature: k9s-style navigation
     And I press "enter"
     And I press "enter"
     And I press "enter"
+    And I press "enter"
     Then the "steps" view is shown with its breadcrumb
-    And the breadcrumb is "<projects> <api> <deploy> <b1sha>"
+    And the breadcrumb is "<projects> <api> <deploy> <builds> <b1sha>"
     When I press "escape"
     Then the "builds" view is shown with its breadcrumb
+    When I press "escape"
+    Then the "pipeline" view is shown with its breadcrumb
 
   @NAV-004 @medium
   Scenario: The command registry is consistent

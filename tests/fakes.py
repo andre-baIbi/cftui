@@ -47,6 +47,8 @@ class FakeCodefresh:
     headers: dict[str, dict[str, str]] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    secrets: dict[tuple[str, str], str] = field(default_factory=dict)
+    hermes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     no_total: set[str] = field(default_factory=set)  # pipeline ids without "total"
     user: dict[str, Any] = field(
         default_factory=lambda: {"userName": "abalbi", "activeAccountName": "sandbox"}
@@ -79,10 +81,81 @@ class FakeCodefresh:
                     "projectId": project_id,
                     "labels": {"tags": tags or []},
                 },
-                "spec": {"variables": [{"key": "SECRET", "value": "*****", "encrypted": True}]},
+                "spec": {
+                    "variables": [],
+                    "triggers": [],
+                    "steps": {"hello": {"image": "alpine", "commands": ["echo hi"]}},
+                },
             }
         )
         return pipe_id
+
+    # -- V2 builders ----------------------------------------------------------
+    def pipeline(self, name: str) -> dict[str, Any]:
+        found = next((p for p in self.pipelines if p["metadata"]["name"] == name), None)
+        if found is None:
+            self.add_pipeline(name)
+            found = self.pipelines[-1]
+        return found
+
+    def project(self, name: str) -> dict[str, Any]:
+        if not any(p["projectName"] == name for p in self.projects):
+            self.add_project(name)
+        return next(p for p in self.projects if p["projectName"] == name)
+
+    def _vars(self, owner: str, text: str) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for pair in [t.strip() for t in text.split(",") if t.strip()]:
+            key, _, value = pair.partition("=")
+            if value == "*":
+                self.secrets[(owner, key)] = f"secret-of-{key}"
+                out.append({"key": key, "value": "*****", "encrypted": True})
+            else:
+                out.append({"key": key, "value": value})
+        return out
+
+    def set_pipeline_variables(self, name: str, text: str) -> None:
+        self.pipeline(name)["spec"]["variables"] = self._vars(name, text)
+
+    def set_project_variables(self, name: str, text: str) -> None:
+        self.project(name)["variables"] = self._vars(f"project:{name}", text)
+
+    def add_git_trigger(self, pipeline: str, name: str, repo: str) -> None:
+        self.pipeline(pipeline)["spec"]["triggers"].append(
+            {
+                "name": name,
+                "type": "git",
+                "repo": repo,
+                "events": ["push.heads"],
+                "branchRegex": "/.*/gi",
+                "provider": "github",
+                "disabled": False,
+            }
+        )
+
+    def add_cron_trigger(self, pipeline: str, expression: str) -> str:
+        pid = self.pipeline(pipeline)["metadata"]["id"]
+        event = f"cron:codefresh:{expression}:nightly:{oid('cron' + expression)}"
+        self.hermes.setdefault(pid, []).append({"event": event, "pipeline": pid})
+        return event
+
+    def set_template(self, pipeline: str, path: str, repo: str, revision: str) -> None:
+        spec = self.pipeline(pipeline)["spec"]
+        spec.pop("steps", None)
+        spec["specTemplate"] = {
+            "location": "git",
+            "repo": repo,
+            "path": path,
+            "revision": revision,
+            "context": "github",
+        }
+
+    def bodies(self, method: str, path: str) -> list[Any]:
+        return [
+            json.loads(r.content)
+            for r in self.requests
+            if r.method == method and r.url.path == path and r.content
+        ]
 
     def add_build(
         self,
@@ -212,6 +285,8 @@ class FakeCodefresh:
         pipeline = request.url.params.get("pipeline")
         queue = self.failures.get(f"{request.url.path}#pipeline={pipeline}") if pipeline else None
         if not queue:
+            queue = self.failures.get(f"{request.method} {request.url.path}")
+        if not queue and request.method == "GET":
             queue = self.failures.get(request.url.path)
         if not queue:
             return None
@@ -232,6 +307,9 @@ class FakeCodefresh:
         if gate is not None:
             await gate.wait()
         path, params = request.url.path, request.url.params
+        v2 = self._v2(request, path)
+        if v2 is not None:
+            return v2
         if path == "/api/user":
             return httpx.Response(200, json=self.user)
         if path.startswith("/api/auth/key/"):
@@ -261,6 +339,54 @@ class FakeCodefresh:
             prog = self.progress.get(path.rsplit("/", 1)[-1])
             return httpx.Response(200, json=prog) if prog else httpx.Response(404, json={})
         return httpx.Response(404, json={"message": "not in fake"})
+
+    def _store_vars(self, owner: str, sent: list[Any]) -> list[dict[str, Any]]:
+        stored = []
+        for item in sent:
+            item = dict(item)
+            if item.get("encrypted"):
+                if item.get("value") != "*****":  # a new secret value
+                    self.secrets[(owner, item["key"])] = item["value"]
+                item["value"] = "*****"
+            stored.append(item)
+        return stored
+
+    def _v2(self, request: httpx.Request, path: str) -> httpx.Response | None:
+        method = request.method
+        if path.startswith("/api/pipelines/"):
+            name = path[len("/api/pipelines/") :]
+            found = next((p for p in self.pipelines if p["metadata"]["name"] == name), None)
+            if found is None:
+                return httpx.Response(404, json={"message": "pipeline not found"})
+            if method == "GET":
+                return httpx.Response(200, json=found)
+            if method == "PUT":
+                body = json.loads(request.content)
+                body["spec"]["variables"] = self._store_vars(
+                    name, body["spec"].get("variables", [])
+                )
+                found.clear()
+                found.update(body)
+                return httpx.Response(200, json=found)
+        if path.startswith("/api/projects/") and method in ("GET", "PATCH"):
+            pid = path.rsplit("/", 1)[-1]
+            project = next((p for p in self.projects if p["id"] == pid), None)
+            if project is None:
+                return httpx.Response(404, json={"message": "project not found"})
+            if method == "PATCH":
+                body = json.loads(request.content)
+                project["variables"] = self._store_vars(
+                    f"project:{project['projectName']}", body.get("variables", [])
+                )
+            return httpx.Response(200, json=project)
+        if path.startswith("/api/hermes/triggers/pipeline/"):
+            return httpx.Response(200, json=self.hermes.get(path.rsplit("/", 1)[-1], []))
+        if path.startswith("/api/hermes/triggers/") and method == "DELETE":
+            event, pid = path[len("/api/hermes/triggers/") :].rsplit("/", 1)
+            before = self.hermes.get(pid, [])
+            self.hermes[pid] = [t for t in before if t["event"] != event]
+            return httpx.Response(200, json={})
+        return None
 
     def _log(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)

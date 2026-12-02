@@ -1,6 +1,8 @@
 # cftui — Codefresh Classic TUI
 
-A read-only, k9s-style terminal UI for Codefresh Classic pipelines and builds.
+A k9s-style terminal UI for Codefresh Classic pipelines and builds. It starts read-only.
+Since V2, a DevOps engineer can also change pipeline and project variables, triggers and the
+inline workflow YAML, after enabling read + write mode for the session.
 
 ```
  cftui  ctx:<account>/<user>  [RO]  last success 10:15:07 -03   ?:help  ::cmd  /:filter
@@ -12,9 +14,15 @@ A read-only, k9s-style terminal UI for Codefresh Classic pipelines and builds.
  <projects> <api> <deploy>
 ```
 
-- **Read-only by construction.** Every request passes an allow-list in the HTTP transport.
+- **Read-only by default.** Every request passes an allow-list in the HTTP transport.
   Anything else is refused before the network, including the mutating GET endpoints
   (`/builds/rebuild/{id}`, `.../pending-approval/approve|deny`).
+- **Read + write on demand (V2).** `:rw` enables a short list of writes for the session.
+  A red `READ + WRITE ENABLED` banner stays visible, and every change shows what will be
+  sent and waits for `y`. Running, restarting, terminating, approving and deleting builds or
+  pipelines are never possible.
+- **Pipeline sections, as in Codefresh.** Opening a pipeline shows builds, workflow (YAML),
+  triggers, variables and settings.
 - **One table per screen**, colon commands, `/` fuzzy filter (names and tags), `esc` to go back.
 - **Loading screen** on the first load of a view, instead of an empty table.
 - **Freshness on every view.** Each view shows when its data was last loaded. A failed refresh
@@ -112,6 +120,12 @@ and an alias.
 | `logs`      | `l`   |            | Full log of the selected build                           |
 | `api-calls` | `ac`  |            | Every request that was sent or blocked                   |
 | `who-am-i`  | `me`  |            | Account, user and key scopes                             |
+| `workflow`  | `wf`  |            | Pipeline YAML and where its steps live                   |
+| `triggers`  | `tr`  |            | Git and event (cron) triggers of the pipeline            |
+| `variables` | `var` |            | Variables of the pipeline, or of the selected project    |
+| `settings`  | `set` |            | Pipeline configuration                                   |
+| `read-write`| `rw`  |            | Enable changes for this session (asks first)             |
+| `read-only` | `ro`  |            | Go back to read-only                                     |
 | `filters`   | `fl`  |            | Saved filters                                            |
 | `save-filter` | `sf` | `[text]`  | Save the current `/` filter (or `text`) as this screen's default |
 | `clear-filter` | `cf` |          | Remove this screen's saved filter                        |
@@ -125,7 +139,11 @@ Status arguments for `builds`: `running`, `pending`, `pending-approval`, `succes
 
 | Key           | Action                                                   |
 |---------------|----------------------------------------------------------|
-| `enter`       | Open the selected item (project → pipelines → builds → steps → step log) |
+| `enter`       | Open the selected item (project → pipelines → pipeline sections → …) |
+| `1` … `5`     | In a pipeline: builds, workflow, triggers, variables, settings |
+| `v`           | Variables of the selected (or current) project           |
+| `a` / `e` / `d` | Add / change / delete. Works on variables and triggers, and `e` edits the workflow. Read + write mode only |
+| `space`       | Enable or disable a git trigger (read + write mode only) |
 | `esc`         | Clear the filter, or go back one level                   |
 | `/`           | Fuzzy filter of the rows; in a log, search               |
 | `l`           | Full log of the selected build                           |
@@ -182,7 +200,50 @@ a filter sends no request.
 by `{oid}`, no query string), outcome, status and duration. A `blocked` row means the
 allow-list refused a request. That indicates a bug, so please report it.
 
-### 7. Validate against your sandbox (recommended before daily use)
+### 7. Change variables, triggers and the workflow (V2)
+
+1. Open a pipeline: `:pj`, then the project, then the pipeline. The section selector opens.
+2. Run `:rw` and answer `y`. The header shows `[RW]` and a red banner reads
+   `READ + WRITE ENABLED`.
+3. Go to the section you want to change:
+   - **Variables** (`4`): `a` adds a variable, `e` changes the selected one, `d` deletes
+     it. Tick `encrypted` for secrets.
+   - **Triggers** (`3`): `space` enables or disables a git trigger, and `d` deletes a
+     trigger. Event triggers such as cron can only be deleted.
+   - **Workflow** (`2`): `e` opens the YAML in `$VISUAL` / `$EDITOR` (default `vi`). Save
+     and quit the editor to continue.
+4. Every change opens a dialog with the request and a summary: `+ C = 3`,
+   `~ A: 1 → 10`, `- B`, or a YAML diff. `y` applies it; `n` or `esc` cancels it.
+5. `:ro` goes back to read-only.
+
+Project variables open with `v` on a project row.
+
+**Encrypted values are never read.** They show as `*****`. You can replace them, delete
+them or add new ones, but cftui never asks Codefresh for the current value.
+
+**Before the first write to a pipeline that has encrypted variables:**
+- A write resends the whole variable list, so the existing secrets go back as `*****`.
+- cftui refuses such writes until you confirm in the sandbox that Codefresh keeps the
+  stored secret in that case.
+
+To confirm it:
+```bash
+tools/probe-write.sh --pipeline z_old_1/<a pipeline without encrypted variables>
+```
+
+If it prints `OK`, add this to `~/.config/cftui/config.toml`:
+```toml
+[write]
+masked_values_verified = true
+```
+
+The probe only accepts pipelines of the sandbox project `z_old_1`. It adds a temporary
+encrypted variable, checks it, and removes it.
+
+**Workflows stored in git** (`specTemplate`) show the repository, path and revision. The
+steps live in that file, so edit them in git.
+
+### 8. Validate against your sandbox (recommended before daily use)
 
 `tools/probe.sh` runs only safe GET requests. It confirms the response shapes that cftui
 expects. It reads the key into a temporary header file with mode `0600`, so the key never
@@ -321,10 +382,11 @@ Refresh intervals:
 | Steps of a running build | 5 s                                             |
 | Projects and pipelines  | 5 min (press `r` to refresh now)                 |
 
-## Read-only guarantee
+## Read-only by default, read + write on demand
 
 Every request goes through `ReadOnlyTransport` (`src/cftui/api/transport.py`). It checks
-the request against the constant allow-list in `src/cftui/api/allowlist.py`:
+the request against the constant allow-list in `src/cftui/api/allowlist.py`. These GETs
+are always allowed:
 
 | Method | Path                                    | Query parameters allowed                                    |
 |--------|-----------------------------------------|-------------------------------------------------------------|
@@ -337,6 +399,20 @@ the request against the constant allow-list in `src/cftui/api/allowlist.py`:
 | GET    | `/api/workflow/{oid}/context-revision`  | none                                                        |
 | GET    | `/api/progress/{oid}`                   | none                                                        |
 | GET    | signed log URL returned by `/api/progress/{oid}` | as returned. Sent **without** the API key.         |
+| GET    | `/api/pipelines/{name}` (V2)            | none, so `decryptVariables` is refused                      |
+| GET    | `/api/hermes/triggers/pipeline/{oid}` (V2) | none                                                     |
+
+Only after `:rw`, these writes are allowed too:
+
+| Method | Path                                    | Used for                                                    |
+|--------|-----------------------------------------|-------------------------------------------------------------|
+| PUT    | `/api/pipelines/{name}`                 | pipeline variables, git triggers, inline workflow           |
+| PATCH  | `/api/projects/{oid}`                   | project variables                                           |
+| DELETE | `/api/hermes/triggers/{event}/{oid}`    | event (cron) triggers                                       |
+
+Writes are never retried: a failed write is reported, not repeated. A conflict (409) asks
+you to reload. No rule allows running, restarting, terminating, approving or denying a
+build, or deleting a pipeline or project.
 
 The transport also enforces these rules:
 - Only `https` to `g.codefresh.io`.
@@ -354,10 +430,18 @@ The allow-list is not configurable, on purpose.
 | `~/.local/state/cftui/debug.log`      | Request lines (method, templated path, status) with secrets redacted | 0600 |
 | `~/.local/state/cftui/crash-*.txt`    | Redacted traceback, written only after a crash            | 0600 |
 | `~/.local/state/cftui/filters.json`   | Saved filters (`:save-filter`)                            | 0600 |
+| `$TMPDIR/cftui-*.yaml`                | The workflow while you edit it; deleted right after the editor closes | 0600 |
 
 cftui does not save logs, screenshots or responses anywhere else.
 
-## Limitations (v1)
+## Limitations
+
+- **Referenced YAML content is not shown.** For a workflow stored in git, cftui shows the
+  repository, path, revision and context, but not the file content. The endpoint for that
+  content is not documented.
+- **The masked round trip is verified for pipelines only.** `tools/probe-write.sh` checks
+  pipelines. Project variables use the same setting, but the API offers no way to read a
+  project secret back for the check.
 
 - **No live log streaming.** Live logs use undocumented Firebase/websocket transports that
   put credentials in URLs. In v1, a running build shows its steps, and the full log appears

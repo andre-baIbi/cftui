@@ -173,7 +173,7 @@ def load_palette(path: Path | None = None) -> tuple[Palette, list[str]]:
             f"config file is not valid TOML ({exc}); using the default palette"
         ]
 
-    warnings = [f"unknown section '{key}'" for key in data if key != "palette"]
+    warnings = [f"unknown section '{key}'" for key in data if key not in ("palette", "write")]
     section = data.get("palette", {})
     if not isinstance(section, dict):
         return DEFAULT_PALETTE, [*warnings, "[palette] must be a table"]

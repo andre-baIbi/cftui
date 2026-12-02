@@ -23,6 +23,8 @@ Feature: Read-only guarantee
       | DELETE | https://g.codefresh.io/api/progress/65a1b2c3d4e5f60718293a4b                             | /api/progress/{oid}                                | is refused before the network | blocked |
       | POST   | https://g.codefresh.io/api/builds/65a1b2c3d4e5f60718293a4b/                              | /api/builds/{oid}/                                 | is refused before the network | blocked |
 
+  # V2 allows editing variables, triggers and the workflow (write_mode.feature). Running,
+  # restarting, terminating, approving and denying builds stay impossible in every mode.
   @RO-002 @critical
   Scenario: No key or colon command can restart, run, terminate, approve or deny
     Given pipeline "api/deploy" has a "error" build "b1"

@@ -43,6 +43,7 @@ def open_pipeline(world: World, name: str) -> None:
     rows = [r[0] for r in world.table_rows()]
     index = rows.index(name.split("/", 1)[-1])  # the NAME column omits the project
     world.press(*(["down"] * index), "enter")
+    world.press("1")  # V2: the pipeline opens its section selector; 1 = builds
     assert world.app is not None and world.app.scope.view == "builds"
 
 

@@ -1,3 +1,3 @@
 """cftui — read-only, k9s-style terminal UI for Codefresh Classic."""
 
-__version__ = "0.5.0"
+__version__ = "2.0.0"

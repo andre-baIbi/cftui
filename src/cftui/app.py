@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+import os
+import shlex
+import subprocess
+import tempfile
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -18,9 +22,10 @@ from textual.binding import Binding
 from textual.containers import Vertical
 from textual.widgets import DataTable, Input, LoadingIndicator, Static
 
-from cftui import commands
+from cftui import commands, spec
 from cftui.api.allowlist import ReadOnlyViolation
 from cftui.api.audit import AuditLog, CallRecord
+from cftui.api.client import pipeline_path
 from cftui.api.errors import ApiError
 from cftui.api.models import (
     STATUS_ARGS,
@@ -38,8 +43,10 @@ from cftui.filters import SavedFilters, label_for
 from cftui.fuzzy import fuzzy_filter
 from cftui.palette import DEFAULT_PALETTE, TABLE_CSS, Palette
 from cftui.redact import Redactor, write_crash_report
+from cftui.settings import WriteSettings
 from cftui.store.service import INTERVALS_S, DataService, builds_key, counts_key
 from cftui.views.log_view import LogView
+from cftui.views.modals import ConfirmScreen, VariableForm, VariableInput
 
 log = logging.getLogger("cftui.app")
 
@@ -53,18 +60,36 @@ KEY_HELP: tuple[tuple[str, str], ...] = (
     ("r", "refresh now"),
     ("n / N", "next / previous search match (log)"),
     ("g / G", "top / bottom (table or log)"),
+    ("1 … 5", "pipeline: builds, workflow, triggers, variables, settings"),
+    ("v", "variables of the selected or current project"),
+    ("a / e / d", "add / change / delete (variables, triggers, workflow) — read + write only"),
+    ("space", "enable or disable a git trigger — read + write only"),
     ("?", "this help"),
     ("ctrl+c", "quit"),
 )
 
 RESOURCE_VIEWS = frozenset({"projects", "pipelines", "builds", "steps"})
+SECTIONS = ("builds", "workflow", "triggers", "variables", "settings")
+PIPELINE_VIEWS = frozenset({"pipeline", "workflow", "triggers", "settings"})
+LOG_VIEWS = frozenset({"logs", "workflow"})
 LOADING_NOUNS = {
     "projects": "projects",
     "pipelines": "pipelines",
     "builds": "builds",
     "steps": "steps",
     "logs": "log",
+    "pipeline": "pipeline",
+    "workflow": "workflow",
+    "triggers": "triggers",
+    "variables": "variables",
+    "settings": "settings",
 }
+RO_HINT = "read-only: run :read-write (rw) to enable changes"
+RW_BANNER = "READ + WRITE ENABLED · every change asks for confirmation · :read-only (ro) to go back"
+MASKED_HINT = (
+    "blocked: this resource has encrypted variables; run tools/probe-write.sh in a sandbox "
+    "and set [write] masked_values_verified = true"
+)
 MAX_COLUMN_WIDTH = 80
 
 
@@ -78,9 +103,17 @@ class Scope:
     step: str | None = None
     filter: str = ""
     text_filter: str = ""  # :projects <filter> / :pipelines <filter>
+    owner: str = "pipeline"  # variables view: "pipeline" or "project"
 
     @property
     def title(self) -> str:
+        if self.view in PIPELINE_VIEWS and self.pipeline:
+            return f"{self.view}({self.pipeline.name})"
+        if self.view == "variables":
+            if self.owner == "project" and self.project:
+                return f"variables(project {self.project.name})"
+            if self.pipeline:
+                return f"variables({self.pipeline.name})"
         if self.view == "pipelines" and self.project:
             return f"pipelines({self.project.name})"
         if self.view == "builds":
@@ -100,11 +133,13 @@ class Scope:
         if self.view == "pipelines":
             return self.project.name if self.project else "pipelines"
         if self.view == "builds":
-            return self.pipeline.name.split("/")[-1] if self.pipeline else "builds"
+            return "builds"
         if self.view == "steps":
             return self.build.short_sha if self.build else "steps"
         if self.view == "logs":
             return self.step or "logs"
+        if self.view == "pipeline":
+            return self.pipeline.short_name if self.pipeline else "pipeline"
         return self.view
 
 
@@ -118,6 +153,15 @@ class ResourceTable(DataTable[Any]):
         Binding("l", "app.open_log", "logs", show=False),
         Binding("g", "scroll_top", "top", show=False),
         Binding("G", "scroll_bottom", "bottom", show=False),
+        Binding("a", "app.add_item", "add", show=False),
+        Binding("e", "app.edit_item", "edit", show=False),
+        Binding("d", "app.delete_item", "delete", show=False),
+        Binding("space", "app.toggle_item", "toggle", show=False),
+        Binding("v", "app.open_variables", "variables", show=False),
+        *(
+            Binding(str(i), f"app.open_section({i})", SECTIONS[i - 1], show=False)
+            for i in range(1, len(SECTIONS) + 1)
+        ),
     ]
 
 
@@ -187,6 +231,8 @@ class CfTui(App[None]):
     #prompt.-visible { display: block; }
     #flash { height: 1; padding: 0 1; color: $warning; }
     #crumbs { height: 1; padding: 0 1; background: $panel; }
+    #rw-banner { height: 1; padding: 0 1; background: $error; color: $background;
+                 text-style: bold; display: none; }
     .hidden { display: none; }
     """
         + TABLE_CSS
@@ -208,8 +254,12 @@ class CfTui(App[None]):
         crash_dir: Path | None = None,
         palette: Palette | None = None,
         filters: SavedFilters | None = None,
+        write_settings: WriteSettings | None = None,
+        editor: Callable[[Path], None] | None = None,
     ) -> None:
         super().__init__()
+        self.write_settings = write_settings or WriteSettings()
+        self.editor = editor or self._run_editor
         self.filters = filters or SavedFilters()
         self.palette = palette or DEFAULT_PALETTE
         theme = self.palette.theme()
@@ -253,6 +303,7 @@ class CfTui(App[None]):
     # -- layout -------------------------------------------------------------
     def compose(self) -> ComposeResult:
         yield Static(id="header")
+        yield Static(RW_BANNER, id="rw-banner")
         yield Static(id="title")
         yield ResourceTable(id="table", cursor_type="row", zebra_stripes=True)
         yield LogView(id="log")
@@ -310,7 +361,12 @@ class CfTui(App[None]):
         header = Text()
         header.append(" cftui ", style="bold")
         header.append(f" {who} ")
-        header.append(" [RO] ", style=f"bold {self.palette.background} on {self.palette.accent}")
+        if self.write_enabled:
+            header.append(" [RW] ", style=f"bold {self.palette.background} on {self.palette.error}")
+        else:
+            header.append(
+                " [RO] ", style=f"bold {self.palette.background} on {self.palette.accent}"
+            )
         if self.throttled:
             header.append(
                 " throttled ", style=f"bold {self.palette.background} on {self.palette.warning}"
@@ -352,6 +408,10 @@ class CfTui(App[None]):
             return f"steps:{scope.build.id}", INTERVALS_S["steps"]
         if scope.view == "logs" and scope.build:
             return f"log:{scope.build.id}", INTERVALS_S["log"]
+        if scope.view == "variables" and scope.owner == "project" and scope.project:
+            return f"project:{scope.project.id}", INTERVALS_S["pipelines"]
+        if (scope.view in PIPELINE_VIEWS or scope.view == "variables") and scope.pipeline:
+            return f"pipeline:{scope.pipeline.name}", INTERVALS_S["pipelines"]
         return None
 
     def _current_freshness(self) -> Any:
@@ -479,6 +539,20 @@ class CfTui(App[None]):
                     await service.load_log(build)
 
             return load_log
+        if scope.view == "variables" and scope.owner == "project" and scope.project:
+            project_id = scope.project.id
+
+            async def load_project() -> None:
+                await service.load_project(project_id)
+
+            return load_project
+        if (scope.view in PIPELINE_VIEWS or scope.view == "variables") and scope.pipeline:
+            pipeline = scope.pipeline
+
+            async def load_pipeline() -> None:
+                await service.load_pipeline(pipeline)
+
+            return load_pipeline
 
         async def noop() -> None:
             return None
@@ -514,7 +588,8 @@ class CfTui(App[None]):
 
     def render_view(self) -> None:
         scope = self.scope
-        is_log = scope.view == "logs"
+        is_log = scope.view in LOG_VIEWS
+        self.query_one("#rw-banner", Static).display = self.write_enabled
         state = self.load_state(scope)
         pane = self.query_one("#loading", LoadingPane)
         pane.display = state is not None
@@ -536,7 +611,7 @@ class CfTui(App[None]):
         pane = self.query_one("#loading", LoadingPane)
         if pane.display:
             target: Any = pane
-        elif self.scope.view == "logs":
+        elif self.scope.view in LOG_VIEWS:
             target = self.log_view
         else:
             target = self.table
@@ -545,6 +620,14 @@ class CfTui(App[None]):
         target.focus(scroll_visible=False)
 
     def _render_log(self, scope: Scope) -> None:
+        if scope.view == "workflow":
+            obj = self.service.pipeline_objs.get(scope.pipeline.name) if scope.pipeline else None
+            if obj is None:
+                self._set_log_once(["loading workflow…"])
+                return
+            lines = [*spec.workflow_source(obj).header, "", *spec.to_yaml(obj).splitlines()]
+            self._set_log_once(lines)
+            return
         build = scope.build
         if build is None:
             self.log_view.set_lines(["no build selected — open a build first"])
@@ -691,6 +774,40 @@ class CfTui(App[None]):
             ]
             cols = ["TIME", "METHOD", "PATH", "OUTCOME", "STATUS", "MS", "REASON"]
             return cols, rows, records
+        if scope.view == "pipeline" and scope.pipeline:
+            obj = service.pipeline_objs.get(scope.pipeline.name, {})
+            events = service.events.get(scope.pipeline.id)
+            count = service.build_counts.get(scope.pipeline.id)
+            summary = spec.section_summaries(obj, events, count)
+            rows = [(name, summary[name]) for name in SECTIONS]
+            return ["SECTION", "SUMMARY"], rows, list(SECTIONS)
+        if scope.view == "variables":
+            target = self._variables_target()
+            vars_ = spec.variables(target[0], target[1]) if target else []
+            if scope.filter:
+                vars_ = fuzzy_filter(scope.filter, vars_, lambda v: v.key)
+            rows = [(v.key, v.shown, "yes" if v.encrypted else "no") for v in vars_]
+            return ["KEY", "VALUE", "ENCRYPTED"], rows, vars_
+        if scope.view == "triggers" and scope.pipeline:
+            obj = service.pipeline_objs.get(scope.pipeline.name, {})
+            triggers = spec.git_triggers(obj) + (service.events.get(scope.pipeline.id) or [])
+            rows = [
+                (
+                    t.name,
+                    t.type,
+                    _fit(t.source, 40),
+                    _fit(t.events, 30),
+                    _fit(t.branch, 24),
+                    "enabled" if t.enabled else "disabled",
+                )
+                for t in triggers
+            ]
+            cols = ["NAME", "TYPE", "SOURCE", "EVENTS", "BRANCH", "STATUS"]
+            return cols, rows, triggers
+        if scope.view == "settings" and scope.pipeline:
+            obj = service.pipeline_objs.get(scope.pipeline.name, {})
+            rows = list(spec.settings_rows(obj))
+            return ["FIELD", "VALUE"], rows, [None] * len(rows)
         if scope.view == "filters":
             saved = self.filters.items()
             rows = [(label_for(key), text) for key, text in saved]
@@ -745,6 +862,273 @@ class CfTui(App[None]):
         key = filter_key(scope)
         saved = self.filters.get(key) if key else None
         return replace(scope, filter=saved) if saved and not scope.filter else scope
+
+    # -- V2: pipeline sections and writes ---------------------------------
+    @property
+    def write_enabled(self) -> bool:
+        return self.service.client.guard.write_enabled
+
+    def _enable_writes(self) -> None:
+        def answered(yes: bool | None) -> None:
+            if yes:
+                self.service.client.guard.write_enabled = True
+                self.render_view()
+                self.flash("read + write enabled for this session", level="warning")
+
+        self.push_screen(
+            ConfirmScreen("Enable changes (read + write) for this session?", []), answered
+        )
+
+    def _disable_writes(self) -> None:
+        self.service.client.guard.write_enabled = False
+        self.render_view()
+        self.flash("read-only")
+
+    def _target_pipeline(self) -> Pipeline | None:
+        if self.scope.pipeline is not None:
+            return self.scope.pipeline
+        item = self.selected() if self.scope.view == "pipelines" else None
+        return item if isinstance(item, Pipeline) else None
+
+    def action_open_section(self, number: int) -> None:
+        scope = self.scope
+        if scope.view != "pipeline" or not 1 <= number <= len(SECTIONS):
+            return
+        section = SECTIONS[number - 1]
+        self.push(Scope(section, project=scope.project, pipeline=scope.pipeline))
+
+    def action_open_variables(self, from_command: bool = False) -> None:
+        scope = self.scope
+        pipeline = self._target_pipeline() if from_command else None
+        if pipeline is not None:
+            self.push(Scope("variables", project=scope.project, pipeline=pipeline))
+            return
+        project = self.selected() if scope.view == "projects" else scope.project
+        if isinstance(project, Project):
+            self.push(Scope("variables", project=project, owner="project"))
+        elif from_command:
+            self.flash("open a pipeline or select a project first", level="warning")
+
+    def _variables_target(self) -> tuple[Mapping[str, Any], str] | None:
+        scope = self.scope
+        if scope.owner == "project" and scope.project:
+            obj = self.service.project_objs.get(scope.project.id)
+            return (obj, "project") if obj is not None else None
+        if scope.pipeline:
+            obj = self.service.pipeline_objs.get(scope.pipeline.name)
+            return (obj, "pipeline") if obj is not None else None
+        return None
+
+    def _can_write(self, obj: Mapping[str, Any] | None, kind: str | None) -> bool:
+        if not self.write_enabled:
+            self.flash(RO_HINT, level="warning")
+            return False
+        if obj is None:
+            self.flash("still loading: try again in a moment", level="warning")
+            return False
+        verified = self.write_settings.masked_values_verified
+        if kind and spec.has_encrypted(obj, kind) and not verified:
+            self.flash(MASKED_HINT, level="error")
+            return False
+        return True
+
+    def _propose(
+        self,
+        request_line: str,
+        change: spec.Change,
+        send: Callable[[], Awaitable[Any]],
+        reload: Callable[[], Awaitable[Any]],
+    ) -> None:
+        def answered(yes: bool | None) -> None:
+            if not yes:
+                self.flash("cancelled")
+                return
+
+            async def apply() -> None:
+                try:
+                    await send()
+                except ApiError as exc:
+                    self.flash(f"change not applied: {exc.reason}", level="error")
+                    return
+                except ReadOnlyViolation as exc:
+                    self.flash(f"change not applied: {exc.reason}", level="error")
+                    return
+                with contextlib.suppress(ApiError):
+                    await reload()
+                self.render_view()
+                self.flash(change.done)
+
+            self.run_worker(apply(), group="write", exclusive=True)
+
+        self.push_screen(ConfirmScreen(request_line, change.summary), answered)
+
+    def _propose_variables(self, change: spec.Change) -> None:
+        scope = self.scope
+        client, service = self.service.client, self.service
+        if scope.owner == "project" and scope.project:
+            project = scope.project
+            self._propose(
+                f"PATCH /api/projects/{project.id}",
+                change,
+                lambda: client.patch_project_variables(project.id, change.body),
+                lambda: service.load_project(project.id),
+            )
+        elif scope.pipeline:
+            self._propose_pipeline(scope.pipeline, change)
+
+    def _propose_pipeline(self, pipeline: Pipeline, change: spec.Change) -> None:
+        client, service = self.service.client, self.service
+        self._propose(
+            f"PUT /api/pipelines/{pipeline_path(pipeline.name)}",
+            change,
+            lambda: client.replace_pipeline(pipeline.name, change.body),
+            lambda: service.load_pipeline(pipeline),
+        )
+
+    def _apply_spec(
+        self, build: Callable[[], spec.Change], propose: Callable[[spec.Change], None]
+    ) -> None:
+        try:
+            change = build()
+        except spec.SpecError as exc:
+            self.flash(str(exc), level="warning")
+            return
+        propose(change)
+
+    def action_add_item(self) -> None:
+        if self.scope.view != "variables":
+            return
+        target = self._variables_target()
+        if not self._can_write(target[0] if target else None, target[1] if target else None):
+            return
+        assert target is not None
+        obj, kind = target
+
+        def submitted(result: VariableInput | None) -> None:
+            if result is not None:
+                self._apply_spec(
+                    lambda: spec.add_variable(
+                        obj, kind, result.key, result.value, result.encrypted
+                    ),
+                    self._propose_variables,
+                )
+
+        self.push_screen(VariableForm("add variable"), submitted)
+
+    def action_edit_item(self) -> None:
+        if self.scope.view == "workflow":
+            self._edit_workflow()
+            return
+        if self.scope.view != "variables":
+            return
+        target = self._variables_target()
+        current = self.selected()
+        if not self._can_write(target[0] if target else None, target[1] if target else None):
+            return
+        if not isinstance(current, spec.Variable) or target is None:
+            return
+        obj, kind = target
+
+        def submitted(result: VariableInput | None) -> None:
+            if result is not None:
+                self._apply_spec(
+                    lambda: spec.change_variable(
+                        obj, kind, current.key, result.value, result.encrypted
+                    ),
+                    self._propose_variables,
+                )
+
+        value = "" if current.encrypted else current.value
+        self.push_screen(
+            VariableForm(f"change {current.key}", current.key, value, current.encrypted),
+            submitted,
+        )
+
+    def action_delete_item(self) -> None:
+        scope = self.scope
+        if scope.view == "variables":
+            target = self._variables_target()
+            current = self.selected()
+            if not self._can_write(target[0] if target else None, target[1] if target else None):
+                return
+            if isinstance(current, spec.Variable) and target is not None:
+                obj, kind = target
+                self._apply_spec(
+                    lambda: spec.delete_variable(obj, kind, current.key), self._propose_variables
+                )
+        elif scope.view == "triggers" and scope.pipeline:
+            trigger = self.selected()
+            if not isinstance(trigger, spec.Trigger):
+                return
+            pipeline = scope.pipeline
+            pipe_obj = self.service.pipeline_objs.get(pipeline.name)
+            if trigger.is_git:
+                if self._can_write(pipe_obj, "pipeline") and pipe_obj is not None:
+                    git_obj = pipe_obj
+                    self._apply_spec(
+                        lambda: spec.delete_git_trigger(git_obj, trigger.name),
+                        lambda change: self._propose_pipeline(pipeline, change),
+                    )
+            elif self._can_write(pipe_obj, None):
+                client, service = self.service.client, self.service
+                change = spec.Change(None, [f"- trigger {trigger.event}"], "applied: - trigger")
+                self._propose(
+                    "DELETE /api/hermes/triggers/{event}/{oid}",
+                    change,
+                    lambda: client.delete_event_trigger(trigger.event, pipeline.id),
+                    lambda: service.load_pipeline(pipeline),
+                )
+
+    def action_toggle_item(self) -> None:
+        scope = self.scope
+        if scope.view != "triggers" or scope.pipeline is None:
+            return
+        trigger = self.selected()
+        if not isinstance(trigger, spec.Trigger):
+            return
+        if not trigger.is_git:
+            self.flash("event triggers can only be deleted (d)", level="warning")
+            return
+        pipeline = scope.pipeline
+        obj = self.service.pipeline_objs.get(pipeline.name)
+        if self._can_write(obj, "pipeline") and obj is not None:
+            self._apply_spec(
+                lambda: spec.toggle_git_trigger(obj, trigger.name),
+                lambda change: self._propose_pipeline(pipeline, change),
+            )
+
+    def _edit_workflow(self) -> None:
+        pipeline = self.scope.pipeline
+        obj = self.service.pipeline_objs.get(pipeline.name) if pipeline else None
+        if pipeline is None or obj is None:
+            return
+        source = spec.workflow_source(obj)
+        if not source.inline:
+            self.flash(
+                f"the steps live in git ({source.repo} {source.path}); edit them there",
+                level="warning",
+            )
+            return
+        if not self._can_write(obj, "pipeline"):
+            return
+        fd, name = tempfile.mkstemp(prefix="cftui-", suffix=".yaml")
+        path = Path(name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(spec.to_yaml(obj))
+            self.editor(path)
+            edited = path.read_text(encoding="utf-8")
+        finally:
+            path.unlink(missing_ok=True)
+        self._apply_spec(
+            lambda: spec.edit_workflow(obj, edited),
+            lambda change: self._propose_pipeline(pipeline, change),
+        )
+
+    def _run_editor(self, path: Path) -> None:
+        command = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
+        with self.suspend():
+            subprocess.run([*shlex.split(command), str(path)], check=False)  # noqa: S603
 
     def _save_filter(self, args: list[str]) -> None:
         key = filter_key(self.scope)
@@ -827,7 +1211,9 @@ class CfTui(App[None]):
         if scope.view == "projects":
             self.push(Scope("pipelines", project=item))
         elif scope.view == "pipelines":
-            self.push(Scope("builds", project=scope.project, pipeline=item))
+            self.push(Scope("pipeline", project=scope.project, pipeline=item))
+        elif scope.view == "pipeline":
+            self.action_open_section(SECTIONS.index(item) + 1)
         elif scope.view == "builds":
             self.push(replace(scope, view="steps", build=item, filter="", step=None))
         elif scope.view == "steps":
@@ -931,6 +1317,22 @@ class CfTui(App[None]):
             return
         if command.view == "save-filter":
             self._save_filter(args)
+            return
+        if command.view == "read-write":
+            self._enable_writes()
+            return
+        if command.view == "read-only":
+            self._disable_writes()
+            return
+        if command.view in ("workflow", "triggers", "settings"):
+            pipeline = self._target_pipeline()
+            if pipeline is None:
+                self.flash("open a pipeline first", level="warning")
+                return
+            self.push(Scope(command.view, project=scope.project, pipeline=pipeline))
+            return
+        if command.view == "variables":
+            self.action_open_variables(from_command=True)
             return
         if command.view == "clear-filter":
             self._clear_filter()
