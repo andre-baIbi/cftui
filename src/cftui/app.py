@@ -34,6 +34,7 @@ from cftui.api.models import (
     fmt_duration,
     fmt_tags,
 )
+from cftui.filters import SavedFilters, label_for
 from cftui.fuzzy import fuzzy_filter
 from cftui.palette import DEFAULT_PALETTE, TABLE_CSS, Palette
 from cftui.redact import Redactor, write_crash_report
@@ -120,6 +121,20 @@ class ResourceTable(DataTable[Any]):
     ]
 
 
+FILTERABLE_HINT = "filters can be saved in the projects, pipelines and builds views"
+
+
+def filter_key(scope: Scope) -> str | None:
+    """The screen a saved filter belongs to (see cftui.filters)."""
+    if scope.view == "projects":
+        return "projects"
+    if scope.view == "pipelines":
+        return f"pipelines:{scope.project.name if scope.project else '*'}"
+    if scope.view == "builds":
+        return f"builds:{scope.pipeline.name if scope.pipeline else '*'}"
+    return None
+
+
 def _count(counts: dict[str, int | None], pipeline_id: str) -> str:
     if pipeline_id not in counts:
         return "…"
@@ -192,8 +207,10 @@ class CfTui(App[None]):
         redactor: Redactor | None = None,
         crash_dir: Path | None = None,
         palette: Palette | None = None,
+        filters: SavedFilters | None = None,
     ) -> None:
         super().__init__()
+        self.filters = filters or SavedFilters()
         self.palette = palette or DEFAULT_PALETTE
         theme = self.palette.theme()
         self.register_theme(theme)
@@ -203,7 +220,7 @@ class CfTui(App[None]):
         self.service = service
         self.audit = audit
         self.key_id = key_id
-        self.startup_warnings = warnings or []
+        self.startup_warnings = [*(warnings or []), *self.filters.warnings]
         self.clock = clock or (lambda: datetime.now().astimezone())
         self.tick_s = tick_s
         self.identity: Identity | None = None
@@ -306,6 +323,9 @@ class CfTui(App[None]):
             title += f"[{len(self._row_keys)}]"
         if self.scope.filter:
             title += f" </{self.scope.filter}>"
+            key = filter_key(self.scope)
+            if key and self.filters.get(key) == self.scope.filter:
+                title += " [saved]"
         fresh = self._current_freshness()
         right = fresh.label(now) if fresh else ""
         style = f"bold {self.palette.error}" if fresh and fresh.is_stale(now) else ""
@@ -671,6 +691,10 @@ class CfTui(App[None]):
             ]
             cols = ["TIME", "METHOD", "PATH", "OUTCOME", "STATUS", "MS", "REASON"]
             return cols, rows, records
+        if scope.view == "filters":
+            saved = self.filters.items()
+            rows = [(label_for(key), text) for key, text in saved]
+            return ["VIEW", "FILTER"], rows, [None] * len(rows)
         if scope.view == "who-am-i":
             ident = self.identity
             scopes = ", ".join(self._scopes_info) if self._scopes_info else "unknown"
@@ -709,13 +733,46 @@ class CfTui(App[None]):
 
     # -- navigation ---------------------------------------------------------
     def push(self, scope: Scope) -> None:
-        self.scopes.append(scope)
+        self.scopes.append(self._with_saved_filter(scope))
         self._after_navigation()
 
     def jump(self, scope: Scope) -> None:
         """Resource commands reset the stack, like k9s."""
-        self.scopes = [scope]
+        self.scopes = [self._with_saved_filter(scope)]
         self._after_navigation()
+
+    def _with_saved_filter(self, scope: Scope) -> Scope:
+        key = filter_key(scope)
+        saved = self.filters.get(key) if key else None
+        return replace(scope, filter=saved) if saved and not scope.filter else scope
+
+    def _save_filter(self, args: list[str]) -> None:
+        key = filter_key(self.scope)
+        if key is None:
+            self.flash(FILTERABLE_HINT, level="warning")
+            return
+        text = " ".join(args).strip() or self.scope.filter.strip()
+        if not text:
+            self.flash(
+                "no filter to save: type /text first, or :save-filter <text>", level="warning"
+            )
+            return
+        self.filters.set(key, text)
+        self.scopes[-1] = replace(self.scope, filter=text)
+        self.render_view()
+        self.flash(f"saved filter '{text}' for {label_for(key)}")
+
+    def _clear_filter(self) -> None:
+        key = filter_key(self.scope)
+        if key is None:
+            self.flash(FILTERABLE_HINT, level="warning")
+            return
+        if not self.filters.remove(key):
+            self.flash(f"no saved filter for {label_for(key)}")
+            return
+        self.scopes[-1] = replace(self.scope, filter="")
+        self.render_view()
+        self.flash(f"removed the saved filter for {label_for(key)}")
 
     def _after_navigation(self) -> None:
         self.table.move_cursor(row=0, animate=False)
@@ -871,6 +928,12 @@ class CfTui(App[None]):
         scope = self.scope
         if command.view == "quit":
             self.exit()
+            return
+        if command.view == "save-filter":
+            self._save_filter(args)
+            return
+        if command.view == "clear-filter":
+            self._clear_filter()
             return
         if command.view == "projects":
             self.jump(Scope("projects", text_filter=" ".join(args)))

@@ -19,6 +19,7 @@ from cftui.api.allowlist import Guard
 from cftui.api.audit import AuditLog
 from cftui.api.client import CodefreshClient, make_http_client
 from cftui.app import CfTui
+from cftui.filters import SavedFilters
 from cftui.redact import Redactor, setup_debug_log
 from cftui.store.service import DataService
 from cftui.token import Secret
@@ -73,6 +74,7 @@ class World:
         self.vars: dict[str, Any] = {}
         self.startup_warnings: list[str] = []
         self.palette: Any = None
+        self.filters_path = tmp_path / "state" / "filters.json"
 
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         return self.loop.run_until_complete(coro)
@@ -94,6 +96,7 @@ class World:
                 key_id=KEY.split(".")[0],
                 warnings=self.startup_warnings,
                 palette=self.palette,
+                filters=SavedFilters(self.filters_path),
                 clock=self.clock,
                 tick_s=3600,
             )
@@ -122,6 +125,15 @@ class World:
     def command(self, text: str) -> None:
         self.start_app()
         self.press("colon", *list(text), "enter")
+
+    def restart(self) -> CfTui:
+        """Close the app and start a new one with the same files (a new cftui session)."""
+        if self._ctx is not None:
+            with contextlib.suppress(Exception):
+                self.run(self._ctx.__aexit__(None, None, None))
+        self.app = None
+        self._ctx = None
+        return self.start_app()
 
     def stop(self) -> None:
         if self._ctx is not None:
@@ -369,3 +381,14 @@ def time_passes(world: World, seconds: int) -> None:
 @then(parsers.parse('the flash message contains "{text}"'))
 def flash_contains(world: World, text: str) -> None:
     assert world.app is not None and text in world.app.flash_text
+
+
+@given(
+    parsers.parse(
+        'pipeline "{pipeline}" has a build "{build}" committed by "{who}" and run by "{by}"'
+    )
+)
+def _build_by(world: World, pipeline: str, build: str, who: str, by: str) -> None:
+    if not any(p["metadata"]["name"] == pipeline for p in world.fake.pipelines):
+        world.fake.add_pipeline(pipeline)
+    world.fake.add_build(build, pipeline, committer=who, executor=by)

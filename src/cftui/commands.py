@@ -28,6 +28,9 @@ COMMANDS: tuple[Command, ...] = (
     Command("logs", "l", "logs", "", "full log of the selected build"),
     Command("api-calls", "ac", "api-calls", "", "every request sent or blocked"),
     Command("who-am-i", "me", "who-am-i", "", "account, user and key scopes"),
+    Command("filters", "fl", "filters", "", "list saved filters"),
+    Command("save-filter", "sf", "save-filter", "[text]", "save the current filter as default"),
+    Command("clear-filter", "cf", "clear-filter", "", "remove this screen's saved filter"),
     Command("help", "h", "help", "", "keys and commands"),
     Command("quit", "q", "quit", "", "exit"),
 )

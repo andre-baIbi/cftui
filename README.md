@@ -112,6 +112,9 @@ and an alias.
 | `logs`      | `l`   |            | Full log of the selected build                           |
 | `api-calls` | `ac`  |            | Every request that was sent or blocked                   |
 | `who-am-i`  | `me`  |            | Account, user and key scopes                             |
+| `filters`   | `fl`  |            | Saved filters                                            |
+| `save-filter` | `sf` | `[text]`  | Save the current `/` filter (or `text`) as this screen's default |
+| `clear-filter` | `cf` |          | Remove this screen's saved filter                        |
 | `help`      | `h`   |            | Keys and commands                                        |
 | `quit`      | `q`   |            | Exit                                                     |
 
@@ -155,6 +158,25 @@ Drill-down with `enter` adds a level to it, and `esc` removes one.
 **A build that is still running.** The steps view refreshes every 5 s. The log view shows
 "full log available when the build finishes". When the build finishes, the log loads on
 its own. There is no live streaming in v1 (see Limitations).
+
+**Save a filter you always use**
+
+1. Open the project and type `/deploy`. You can also skip this step and run
+   `:save-filter deploy` directly in step 2.
+2. Run `:sf`. The status line shows `saved filter 'deploy' for pipelines(<project>)`.
+3. From now on, opening that project's pipelines applies the filter. The title shows
+   `</deploy> [saved]`.
+4. `esc` hides the filter for this visit only. To remove it for good, run `:cf` on that
+   screen.
+5. `:fl` lists every saved filter.
+
+A saved filter belongs to one screen:
+- the project list;
+- the pipelines of one project, or the global `:pipelines` list;
+- the builds of one pipeline, or the global `:builds` list.
+
+Filters are stored in `~/.local/state/cftui/filters.json` (mode 0600). Saving or removing
+a filter sends no request.
 
 **Check what was sent.** `:ac` lists every request with time, method, path (IDs replaced
 by `{oid}`, no query string), outcome, status and duration. A `blocked` row means the
@@ -331,6 +353,7 @@ The allow-list is not configurable, on purpose.
 |---------------------------------------|-----------------------------------------------------------|------|
 | `~/.local/state/cftui/debug.log`      | Request lines (method, templated path, status) with secrets redacted | 0600 |
 | `~/.local/state/cftui/crash-*.txt`    | Redacted traceback, written only after a crash            | 0600 |
+| `~/.local/state/cftui/filters.json`   | Saved filters (`:save-filter`)                            | 0600 |
 
 cftui does not save logs, screenshots or responses anywhere else.
 

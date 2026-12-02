@@ -17,16 +17,6 @@ def _ensure_pipeline(world: World, name: str) -> None:
 
 @given(
     parsers.parse(
-        'pipeline "{pipeline}" has a build "{build}" committed by "{who}" and run by "{by}"'
-    )
-)
-def build_by(world: World, pipeline: str, build: str, who: str, by: str) -> None:
-    _ensure_pipeline(world, pipeline)
-    world.fake.add_build(build, pipeline, committer=who, executor=by)
-
-
-@given(
-    parsers.parse(
         'pipeline "{pipeline}" has a build "{build}" created at "{created}" by "{who}" and "{by}"'
     )
 )

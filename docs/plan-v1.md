@@ -68,6 +68,7 @@ parameters, export, multiple accounts, metric aggregates.
 | PAL-001 … PAL-005 | `palette.feature` | 0.3.0: Codefresh theme, subtle zebra rows, measured contrast |
 | PL-001 … PL-007 | `build_counts.feature` | 0.4.0: BUILDS column inside a project (all-time, cached 5 min) |
 | CFG-001 … CFG-011 | `palette_config.feature` | 0.4.0: palette from `config.toml`, warnings, contrast check |
+| SF-001 … SF-014 | `saved_filters.feature` | 0.5.0: saved default filter per screen (`:save-filter`, `:clear-filter`, `:filters`) |
 | RO-009, VIEW-001, PAG-004, NAV-005 … NAV-008, FR-004, LOG-012, SRCH-003, KEY-011 | `views.feature`, `keys.feature` | 0.3.0: behaviours that had no scenario before |
 | MET-002, MET-003 | `tests/unit/test_core.py` | |
 

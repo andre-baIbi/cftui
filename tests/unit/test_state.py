@@ -71,3 +71,16 @@ def test_detect_fs_type_uses_longest_mount_prefix(tmp_path: Path) -> None:
 def test_token_path_resolution(tmp_path: Path) -> None:
     assert resolve_token_path({"CFTUI_TOKEN_FILE": "~/t"}) == Path("~/t").expanduser()
     assert resolve_token_path({}).name == "token"
+
+
+def test_saved_filters_file_shapes(tmp_path: Path) -> None:
+    from cftui.filters import SavedFilters, label_for
+
+    path = tmp_path / "filters.json"
+    path.write_text('{"version": 1}')
+    assert SavedFilters(path).warnings == ["saved filters file has no 'filters' object; ignored"]
+    path.write_text('{"version": 1, "filters": {"projects": "web", "builds:*": "  "}}')
+    saved = SavedFilters(path)
+    assert saved.items() == [("projects", "web")] and saved.warnings == []
+    assert saved.remove("missing") is False
+    assert label_for("builds:*") == "builds(all)" and label_for("projects") == "projects"
