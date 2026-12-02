@@ -71,6 +71,7 @@ class World:
         self.error: BaseException | None = None
         self.result: Any = None
         self.vars: dict[str, Any] = {}
+        self.startup_warnings: list[str] = []
 
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         return self.loop.run_until_complete(coro)
@@ -90,6 +91,7 @@ class World:
                 self.service,
                 self.audit,
                 key_id=KEY.split(".")[0],
+                warnings=self.startup_warnings,
                 clock=self.clock,
                 tick_s=3600,
             )
@@ -225,3 +227,124 @@ def _table_only(world: World, name: str) -> None:
 def _note_count(world: World) -> None:
     world.vars["request_baseline"] = len(world.fake.requests)
     world.vars["audit_baseline"] = len(world.audit.sent())
+
+
+# -- shared table / screen steps ------------------------------------------
+@given(parsers.parse('the response to "{path}" is held'))
+def hold(world: World, path: str) -> None:
+    world.fake.hold(path)
+
+
+@given(parsers.parse('the response to the steps of build "{name}" is held'))
+def hold_steps(world: World, name: str) -> None:
+    world.fake.hold(f"/api/workflow/{world.fake.build_id(name)}/context-revision")
+
+
+@when(parsers.parse('the response to "{path}" is released'))
+def release(world: World, path: str) -> None:
+    world.fake.release(path)
+    world.settle()
+
+
+@when(parsers.parse('the response to the steps of build "{name}" is released'))
+def release_steps(world: World, name: str) -> None:
+    release(world, f"/api/workflow/{world.fake.build_id(name)}/context-revision")
+
+
+@given(parsers.parse('"GET {path}" fails {times:d} times with status {status:d}'))
+def fails(world: World, path: str, times: int, status: int) -> None:
+    world.fake.fail(path, *([status] * times))
+
+
+@when(parsers.parse('I open the row "{name}"'))
+def open_row(world: World, name: str) -> None:
+    world.start_app()
+    rows = [r[0] for r in world.table_rows()]
+    world.press(*(["down"] * rows.index(name)), "enter")
+
+
+def _columns(world: World) -> list[str]:
+    assert world.app is not None
+    return [str(c.label.plain) for c in world.app.table.columns.values()]
+
+
+def _cell(world: World, row: str, column: str) -> str:
+    index = _columns(world).index(column)
+    for cells in world.table_rows():
+        if cells[0] == row:
+            return cells[index]
+    raise AssertionError(f"row {row!r} not found in {world.table_rows()}")
+
+
+@then(parsers.parse('the table columns are "{columns}"'))
+def columns_are(world: World, columns: str) -> None:
+    assert _columns(world) == [c.strip() for c in columns.split(",")]
+
+
+@then(parsers.parse('the row "{row}" shows "{value}" in column "{column}"'))
+def row_shows(world: World, row: str, value: str, column: str) -> None:
+    assert _cell(world, row, column) == value
+
+
+@then(parsers.parse('no row in column "{column}" contains "{text}"'))
+def no_row_contains(world: World, column: str, text: str) -> None:
+    index = _columns(world).index(column)
+    rows = world.table_rows()
+    assert rows
+    assert all(text not in r[index] for r in rows), rows
+
+
+@then(parsers.parse('the title shows "{text}"'))
+def title_shows(world: World, text: str) -> None:
+    assert text in world.widget_text("#title"), world.widget_text("#title")
+
+
+@then(parsers.parse('the title does not show "{text}"'))
+def title_not(world: World, text: str) -> None:
+    assert text not in world.widget_text("#title"), world.widget_text("#title")
+
+
+def _displayed(world: World, selector: str) -> bool:
+    assert world.app is not None
+    widget: Any = world.app.query_one(selector)
+    return bool(widget.display)
+
+
+@then(parsers.parse('the loading screen says "{text}"'))
+def loading_says(world: World, text: str) -> None:
+    assert _displayed(world, "#loading")
+    assert world.widget_text("#loading-text") == text
+
+
+@then("the loading screen is hidden")
+def loading_hidden(world: World) -> None:
+    assert not _displayed(world, "#loading")
+
+
+@then("the table is hidden")
+def table_hidden(world: World) -> None:
+    assert not _displayed(world, "#table")
+
+
+@then(parsers.parse("the table shows {count:d} rows"))
+def table_rows(world: World, count: int) -> None:
+    assert _displayed(world, "#table")
+    assert len(world.table_rows()) == count
+
+
+@given(parsers.parse('"GET {path}" returns {status:d}'))
+def returns_status(world: World, path: str, status: int) -> None:
+    world.fake.fail(path, status)
+
+
+@then(parsers.parse('the header shows "{text}"'))
+def header_shows(world: World, text: str) -> None:
+    assert text in world.widget_text("#header"), world.widget_text("#header")
+
+
+@then(parsers.parse('the "{view}" view is shown with its breadcrumb'))
+def view_shown(world: World, view: str) -> None:
+    app = world.start_app()
+    assert app.scope.view == view
+    crumbs = world.widget_text("#crumbs")
+    assert crumbs.count("<") == len(app.scopes)

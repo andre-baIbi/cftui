@@ -36,11 +36,6 @@ def title_shows(world: World, text: str) -> None:
     assert text in world.widget_text("#title"), world.widget_text("#title")
 
 
-@then(parsers.parse('the header shows "{text}"'))
-def header_shows(world: World, text: str) -> None:
-    assert text in world.widget_text("#header"), world.widget_text("#header")
-
-
 @then(parsers.parse('the builds view still shows the data from "{stamp}"'))
 def still_old_data(world: World, stamp: str) -> None:
     assert world.table_rows() == world.vars["rows"]
@@ -48,11 +43,6 @@ def still_old_data(world: World, stamp: str) -> None:
 
 
 # -- client error handling ----------------------------------------------------
-@given(parsers.parse('"GET {path}" returns {status:d}'))
-def returns_status(world: World, path: str, status: int) -> None:
-    world.fake.fail(path, status)
-
-
 @given(parsers.parse('"GET {path}" returns {status:d} twice and then 200'))
 def returns_twice(world: World, path: str, status: int) -> None:
     world.fake.fail(path, status, status)

@@ -96,6 +96,49 @@ def fmt_age(moment: datetime | None, now: datetime) -> str:
     return f"{seconds // 86400}d"
 
 
+# English names on purpose: strftime would follow the machine locale (e.g. "seg", "nov").
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def fmt_date(moment: datetime | None, now: datetime) -> str:
+    """Date relative to *now*, in the time zone of *now*.
+
+    today 09:59 · yesterday 23:59 · Mon 18:30 (2-6 days ago) · Nov 25 23:59 (same year) ·
+    2025-12-31 23:59 (other years)
+    """
+    if moment is None:
+        return "-"
+    local = moment.astimezone(now.tzinfo)
+    days = (now.date() - local.date()).days
+    clock = local.strftime("%H:%M")
+    if days == 0:
+        return f"today {clock}"
+    if days == 1:
+        return f"yesterday {clock}"
+    if 1 < days < 7:
+        return f"{_DAYS[local.weekday()]} {clock}"
+    if local.year == now.year:
+        return f"{_MONTHS[local.month - 1]} {local.day:02d} {clock}"
+    return f"{local.strftime('%Y-%m-%d')} {clock}"
+
+
+def _person(data: JSON, *keys: str) -> str:
+    """First non-empty person field; nested {"userName": ...} objects are accepted."""
+    for key in keys:
+        value = data.get(key)
+        if isinstance(value, Mapping):
+            value = _first(value, "userName", "name", "login")
+        if value not in (None, ""):
+            return str(value)
+    return "-"
+
+
+# Field order for the decision table in builds_columns.feature (BLD-002).
+COMMITTER_FIELDS = ("commitAuthor", "committer", "commitAuthorName")
+EXECUTOR_FIELDS = ("userName", "initiator", "triggeredBy", "user")
+
+
 def _tags(value: Any) -> tuple[str, ...]:
     if isinstance(value, str):
         value = value.split(",")
@@ -171,6 +214,8 @@ class Build:
     started: datetime | None
     finished: datetime | None
     progress_id: str | None
+    committer: str = "-"
+    executor: str = "-"
     raw: JSON = field(repr=False, compare=False, default_factory=dict)
 
     @property
@@ -220,6 +265,8 @@ class Build:
             started=parse_time(_first(data, "started")),
             finished=parse_time(_first(data, "finished")),
             progress_id=str(progress) if progress else None,
+            committer=_person(data, *COMMITTER_FIELDS),
+            executor=_person(data, *EXECUTOR_FIELDS),
             raw=data,
         )
 

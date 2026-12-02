@@ -218,3 +218,68 @@ def loading_result(world: World, result: str) -> None:
         assert any(expected in w for w in world.result.warnings)
     else:
         assert world.result.warnings == []
+
+
+# -- KEY-011 ------------------------------------------------------------------
+@given("the token file path points to a file that does not exist")
+def missing_token(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CFTUI_TOKEN_FILE", str(world.tmp_path / "nope" / "token"))
+    monkeypatch.setenv("XDG_STATE_HOME", str(world.tmp_path / "state-home"))
+
+
+@given("CFTUI_TOKEN_FILE points to a valid token file")
+def valid_token(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = world.tmp_path / "token"
+    path.write_text(KEY + "\n")
+    os.chmod(path, 0o600)
+    monkeypatch.setenv("CFTUI_TOKEN_FILE", str(path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(world.tmp_path / "state-home"))
+    monkeypatch.setattr(entry, "detect_fs_type", lambda _p: "ext4", raising=False)
+
+
+@when("I start the application without arguments")
+def start_plain(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import sys as _sys
+
+    from cftui.app import CfTui
+
+    started: dict[str, object] = {}
+
+    def fake_run(self: CfTui) -> None:
+        started["key_id"] = self.key_id
+        started["warnings"] = self.startup_warnings
+
+    monkeypatch.setattr(CfTui, "run", fake_run)
+    hook = _sys.excepthook
+    try:
+        world.vars["exit"] = entry.main([])
+    finally:
+        _sys.excepthook = hook
+    world.vars["started"] = started
+    captured = capsys.readouterr()
+    world.vars["output"] = captured.out + captured.err
+
+
+@then(parsers.parse("the application exits with code {code:d}"))
+def exit_code(world: World, code: int) -> None:
+    assert world.vars["exit"] == code
+
+
+@then(parsers.parse('the message says "{text}"'))
+def message_says(world: World, text: str) -> None:
+    assert text in world.vars["output"], world.vars["output"]
+
+
+@then(parsers.parse('the application starts with the key ID "{key_id}"'))
+def starts_with_key(world: World, key_id: str) -> None:
+    assert world.vars["exit"] == 0
+    assert world.vars["started"]["key_id"] == key_id
+
+
+@then("the debug log file exists with mode 0600")
+def debug_log_mode(world: World) -> None:
+    path = world.tmp_path / "state-home" / "cftui" / "debug.log"
+    assert path.exists(), list((world.tmp_path / "state-home").rglob("*"))
+    assert os.stat(path).st_mode & 0o777 == 0o600

@@ -25,9 +25,14 @@ def _subsequence_score(query: str, text: str) -> float | None:
 
 
 def fuzzy_filter[T](query: str, items: Sequence[T], key: Callable[[T], str]) -> list[T]:
+    """Exact substring matches first; fuzzy matching only when no item contains *query*."""
     query = query.strip().lower()
     if not query:
         return list(items)
+    texts = [key(item).lower() for item in items]
+    exact = [(text.find(query), len(text), i) for i, text in enumerate(texts) if query in text]
+    if exact:
+        return [items[i] for _, _, i in sorted(exact)]
     scored: list[tuple[float, int, T]] = []
     for index, item in enumerate(items):
         text = key(item).lower()

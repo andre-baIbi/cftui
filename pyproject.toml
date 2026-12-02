@@ -1,6 +1,6 @@
 [project]
 name = "cftui"
-version = "0.2.0"
+version = "0.3.0"
 description = "Read-only, k9s-style terminal UI for Codefresh Classic"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -23,6 +23,7 @@ dev = [
     "respx>=0.23,<0.24",
     "ruff>=0.8",
     "mypy>=1.13",
+    "pytest-cov>=7.1.0",
 ]
 
 [build-system]
@@ -60,3 +61,12 @@ ignore = ["S101"]
 strict = true
 python_version = "3.12"
 files = ["src/cftui"]
+
+[tool.coverage.run]
+source = ["cftui"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 90
+show_missing = true
+skip_covered = true

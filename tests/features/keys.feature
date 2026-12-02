@@ -69,3 +69,19 @@ Feature: API key protection
       | the key                  | 0644 | ext4  | fails with "token file must be mode 0600"               |
       | two keys on two lines    | 0600 | ext4  | fails with "exactly one key"                            |
       | the key                  | 0777 | drvfs | succeeds with a warning "Move it into WSL"              |
+
+  @KEY-011 @high
+  Scenario: A missing token file is reported with how to create it
+    Given the token file path points to a file that does not exist
+    When I start the application without arguments
+    Then the application exits with code 2
+    And the message says "token file not found"
+    And the message says "mode 0600"
+
+  @KEY-011 @high
+  Scenario: The token file location comes from CFTUI_TOKEN_FILE
+    Given CFTUI_TOKEN_FILE points to a valid token file
+    When I start the application without arguments
+    Then the application starts with the key ID "65a1b2c3d4e5f60718293a4b"
+    And the debug log file exists with mode 0600
+    And the text "SECRETVALUE" does not appear in the output

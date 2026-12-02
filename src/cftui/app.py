@@ -30,26 +30,26 @@ from cftui.api.models import (
     Project,
     Step,
     fmt_age,
+    fmt_date,
     fmt_duration,
     fmt_tags,
 )
 from cftui.fuzzy import fuzzy_filter
+from cftui.palette import (
+    CODEFRESH_THEME,
+    CORAL,
+    MINT,
+    NAVY,
+    STATUS_COLORS,
+    TABLE_CSS,
+    YELLOW,
+)
 from cftui.redact import Redactor, write_crash_report
 from cftui.store.service import INTERVALS_S, DataService, builds_key
 from cftui.views.log_view import LogView
 
 log = logging.getLogger("cftui.app")
 
-STATUS_COLORS = {
-    "RUNNING": "bold cyan",
-    "PENDING": "yellow",
-    "DELAYED": "yellow",
-    "APPROVAL": "magenta",
-    "SUCCESS": "green",
-    "FAILED": "bold red",
-    "TERMINATED": "red",
-    "DENIED": "red",
-}
 
 KEY_HELP: tuple[tuple[str, str], ...] = (
     ("enter", "open the selected item"),
@@ -59,7 +59,7 @@ KEY_HELP: tuple[tuple[str, str], ...] = (
     ("l", "full log of the selected build"),
     ("r", "refresh now"),
     ("n / N", "next / previous search match (log)"),
-    ("g / G", "top / bottom (log)"),
+    ("g / G", "top / bottom (table or log)"),
     ("?", "this help"),
     ("ctrl+c", "quit"),
 )
@@ -123,7 +123,14 @@ class ResourceTable(DataTable[Any]):
         Binding("escape", "app.go_back", "back", show=False),
         Binding("r", "app.refresh_now", "refresh", show=False),
         Binding("l", "app.open_log", "logs", show=False),
+        Binding("g", "scroll_top", "top", show=False),
+        Binding("G", "scroll_bottom", "bottom", show=False),
     ]
+
+
+def _fit(text: str, width: int) -> str:
+    """Shorten *text* to *width* cells with a trailing ellipsis."""
+    return text if cell_len(text) <= width else text[: width - 1] + "…"
 
 
 def _plain(cell: Any) -> str:
@@ -152,7 +159,8 @@ class LoadingPane(Vertical, can_focus=True):
 class CfTui(App[None]):
     TITLE = "cftui"
     ENABLE_COMMAND_PALETTE = False
-    CSS = """
+    CSS = (
+        """
     Screen { background: $background; }
     #header { height: 1; background: $panel; color: $text; padding: 0 1; }
     #title { height: 1; color: $accent; padding: 0 1; }
@@ -167,6 +175,8 @@ class CfTui(App[None]):
     #crumbs { height: 1; padding: 0 1; background: $panel; }
     .hidden { display: none; }
     """
+        + TABLE_CSS
+    )
     BINDINGS: ClassVar[list[Binding]] = [  # type: ignore[assignment]
         Binding("ctrl+c", "quit", "quit", show=False, priority=True),
     ]
@@ -184,6 +194,8 @@ class CfTui(App[None]):
         crash_dir: Path | None = None,
     ) -> None:
         super().__init__()
+        self.register_theme(CODEFRESH_THEME)
+        self.theme = CODEFRESH_THEME.name
         self.redactor = redactor or Redactor()
         self.crash_dir = crash_dir
         self.service = service
@@ -214,14 +226,14 @@ class CfTui(App[None]):
                 self.crash_dir, type(exc), exc, exc.__traceback__, self.redactor
             )
             message += f" Redacted report: {path}"
-        self._exit_renderables.append(Text(self.redactor(message), style="bold red"))
+        self._exit_renderables.append(Text(self.redactor(message), style=f"bold {CORAL}"))
         self._close_messages_no_wait()
 
     # -- layout -------------------------------------------------------------
     def compose(self) -> ComposeResult:
         yield Static(id="header")
         yield Static(id="title")
-        yield ResourceTable(id="table", cursor_type="row", zebra_stripes=False)
+        yield ResourceTable(id="table", cursor_type="row", zebra_stripes=True)
         yield LogView(id="log")
         yield LoadingPane(id="loading")
         yield Input(id="prompt")
@@ -252,7 +264,7 @@ class CfTui(App[None]):
     # -- status / header ----------------------------------------------------
     def flash(self, text: str, level: str = "info") -> None:
         self.flash_text = text
-        color = {"error": "red", "warning": "yellow"}.get(level, "white")
+        color = {"error": CORAL, "warning": YELLOW}.get(level, "")
         self.query_one("#flash", Static).update(Text(text, style=color))
 
     def _on_call(self, record: CallRecord) -> None:
@@ -277,9 +289,9 @@ class CfTui(App[None]):
         header = Text()
         header.append(" cftui ", style="bold")
         header.append(f" {who} ")
-        header.append(" [RO] ", style="bold black on green")
+        header.append(" [RO] ", style=f"bold {NAVY} on {MINT}")
         if self.throttled:
-            header.append(" throttled ", style="bold black on yellow")
+            header.append(" throttled ", style=f"bold {NAVY} on {YELLOW}")
         header.append(f"  {last_text}   ?:help  ::cmd  /:filter")
         self.query_one("#header", Static).update(header)
 
@@ -290,7 +302,7 @@ class CfTui(App[None]):
             title += f" </{self.scope.filter}>"
         fresh = self._current_freshness()
         right = fresh.label(now) if fresh else ""
-        style = "bold red" if fresh and fresh.is_stale(now) else ""
+        style = f"bold {CORAL}" if fresh and fresh.is_stale(now) else ""
         line = Text(f"{title} ─── ")
         line.append(right, style=style)
         self.query_one("#title", Static).update(line)
@@ -535,23 +547,51 @@ class CfTui(App[None]):
             )
             items = list(pager.items) if pager else []
             if scope.filter:
-                items = fuzzy_filter(
-                    scope.filter, items, lambda b: f"{b.pipeline_name} {b.branch} {b.revision}"
-                )
+
+                def build_key(b: Build) -> str:
+                    iso = b.created.astimezone(now.tzinfo).strftime("%Y-%m-%d") if b.created else ""
+                    return " ".join(
+                        (
+                            b.pipeline_name,
+                            b.branch,
+                            b.revision,
+                            b.committer,
+                            b.executor,
+                            fmt_date(b.created, now),
+                            iso,
+                        )
+                    )
+
+                items = fuzzy_filter(scope.filter, items, build_key)
             rows = [
                 (
                     Text(b.status, style=STATUS_COLORS.get(b.status, ""), justify="left"),
-                    b.pipeline_name,
-                    b.branch,
+                    _fit(b.pipeline_name, 40),
+                    _fit(b.branch, 24),
                     b.short_sha,
-                    b.trigger,
+                    _fit(b.committer, 20),
+                    _fit(b.executor, 20),
+                    fmt_date(b.created, now),
+                    fmt_age(b.created, now),
                     fmt_duration(b.queue_time(now)),
                     fmt_duration(b.run_time(now)),
-                    fmt_age(b.created, now),
+                    _fit(b.trigger, 16),
                 )
                 for b in items
             ]
-            cols = ["STATUS", "PIPELINE", "BRANCH", "SHA", "TRIGGER", "QUEUE", "RUN", "AGE"]
+            cols = [
+                "STATUS",
+                "PIPELINE",
+                "BRANCH",
+                "SHA",
+                "COMMITTER",
+                "EXECUTOR",
+                "DATE",
+                "AGE",
+                "QUEUE",
+                "RUN",
+                "TRIGGER",
+            ]
             return cols, rows, items
         if scope.view == "steps" and scope.build:
             steps: list[Step] = service.steps.get(scope.build.id, [])
@@ -577,7 +617,7 @@ class CfTui(App[None]):
                     r.label,
                     Text(
                         r.outcome,
-                        style="bold red" if r.outcome == "blocked" else "",
+                        style=f"bold {CORAL}" if r.outcome == "blocked" else "",
                         justify="left",
                     ),
                     str(r.status or "-"),

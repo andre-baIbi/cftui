@@ -64,7 +64,25 @@ parameters, export, multiple accounts, metric aggregates.
 | SRCH-001, FLT-001, FLT-002, PAG-001, PAG-003 | `search_filters_paging.feature` | |
 | LOG-001, 002, 004, 005 (@perf), 008, 009, 011 | `logs.feature` | |
 | UI-001 … UI-005 | `tables.feature` | Added in 0.2.0: tags, short pipeline names, loading screen, complete rows |
+| BLD-001 … BLD-004 | `builds_columns.feature` | 0.3.0: committer, executor, relative date, filter by date/person |
+| PAL-001 … PAL-005 | `palette.feature` | 0.3.0: Codefresh theme, subtle zebra rows, measured contrast |
+| RO-009, VIEW-001, PAG-004, NAV-005 … NAV-008, FR-004, LOG-012, SRCH-003, KEY-011 | `views.feature`, `keys.feature` | 0.3.0: behaviours that had no scenario before |
 | MET-002, MET-003 | `tests/unit/test_core.py` | |
+
+## Test techniques
+
+Every feature has at least one scenario.
+
+| Technique | Where |
+|---|---|
+| Decision table | BLD-002 (committer/executor field fallback), RO-001 (allow-list) |
+| Boundary values | BLD-003 (midnight, 7-day window, year change), FR-004 (refresh intervals), `test_state.py` (stale at 3× interval) |
+| Equivalence classes | KEY-010 (token file contents), ERR-5XX (retryable status codes) |
+| State transitions | UI-004 (loading → data, loading → error), `test_state.py` (freshness states) |
+| Measured properties | PAL-002/003 (WCAG contrast on rendered lines), LOG-005 (100 MB timing) |
+| Regression from evidence | UI-005 (evidence 1: truncated rows) |
+
+Coverage gate: 90 % of lines and branches (`uv run pytest --cov`).
 
 ## Next (v1.1 candidates)
 

@@ -183,10 +183,59 @@ makes sanitized copies for test fixtures. Review them before you commit them.
 |-----------|-----------------------------------------------------------|
 | projects  | NAME, PIPELINES (`…` while pipelines load), TAGS          |
 | pipelines | NAME (without the `<project>/` prefix), PROJECT, TAGS     |
-| builds    | STATUS, PIPELINE, BRANCH, SHA, TRIGGER, QUEUE, RUN, AGE   |
+| builds    | STATUS, PIPELINE, BRANCH, SHA, COMMITTER, EXECUTOR, TRIGGER, QUEUE, RUN, DATE, AGE |
 | steps     | NAME, STATUS, DURATION, ATTEMPT                           |
 
-`-` in TAGS means the item has no tags.
+`-` means the value is empty or not returned by the API.
+
+- **COMMITTER** reads the first field present among `commitAuthor`, `committer` and
+  `commitAuthorName`.
+- **EXECUTOR** reads the first field present among `userName`, `initiator`, `triggeredBy`
+  and `user`. The API has no response schema, so these field names come from the Codefresh
+  UI and are not confirmed. See "Confirm the build fields" below.
+- **DATE** is the creation time relative to today, in your time zone:
+
+  | When              | DATE shows          |
+  |-------------------|---------------------|
+  | today             | `today 09:59`       |
+  | yesterday         | `yesterday 23:59`   |
+  | 2 to 6 days ago   | `Mon 18:30`         |
+  | this year         | `Nov 25 23:59`      |
+  | other years       | `2025-12-31 23:59`  |
+
+The `/` filter matches the DATE text and the ISO date. `/today`, `/Nov 20`, `/2026-11-20`,
+`/maria` and `/ci-bot` all work.
+
+**Filter rule.** If any row contains the typed text, only those rows are shown. Otherwise
+the filter falls back to fuzzy matching: `/apdep` finds `api/deploy`.
+
+## Colors
+
+The palette comes from the Codefresh docs site stylesheet:
+
+| Role                          | Color     |
+|-------------------------------|-----------|
+| background, even rows         | `#212437` |
+| odd rows                      | `#262A3E` |
+| cursor row                    | `#11B5A4` |
+| table header                  | `#3D7C84` |
+| accent, success, `[RO]` badge | `#5FFFBF` |
+| failed, errors                | `#F57F7F` |
+| pending, warnings             | `#FFE484` |
+| running                       | `#508EEB` |
+| approval                      | `#646FD4` |
+| terminated                    | `#F78132` |
+
+The contrast between even and odd rows is 1.08:1, so the stripes are subtle. Text keeps a
+contrast of at least 7:1 on both row colors, and at least 4.5:1 on the cursor row. Tests
+measure these values on the rendered screen (`palette.feature`).
+
+### Confirm the build fields
+
+`tools/probe.sh` prints the field names of one build (line `P7-workflow`), never their
+values. The key stays out of argv.
+
+If COMMITTER or EXECUTOR show `-` in cftui, send this list so the field names can be fixed.
 
 ## Loading screen
 
@@ -284,6 +333,7 @@ cftui does not save logs, screenshots or responses anywhere else.
 uv sync                      # create .venv with dev dependencies
 uv run pytest                # BDD scenarios + unit tests (perf scenarios excluded)
 uv run pytest -m perf        # 100 MB log scenario
+uv run pytest --cov          # coverage report; fails under 90 %
 uv run ruff check src tests && uv run ruff format --check src tests
 uv run mypy                  # strict
 ```
@@ -320,6 +370,14 @@ docs/                  plan, ADRs, research pointer
 - Everything in the repository is in English.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/), for example
   `feat(api): add read-only allow-list transport`.
-- Every behavior change starts with a scenario in `tests/features/`.
+- Every feature has at least one scenario in `tests/features/`, written before the code.
+  The scenario must fail without the change.
+- The tests use these techniques:
+  - decision tables (field fallbacks)
+  - boundary values (dates, stale and refresh thresholds)
+  - equivalence classes (token files, HTTP status codes)
+  - state transitions (loading → fresh → stale)
+  - measured contrast ratios (colors)
+  - a 100 MB performance case
 - Never commit tokens, HAR files, raw probe output, or unscrubbed fixtures. `.gitignore`
   covers the usual names.

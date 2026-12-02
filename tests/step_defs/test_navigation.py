@@ -10,14 +10,6 @@ from tests.conftest import World
 scenarios("navigation.feature")
 
 
-@then(parsers.parse('the "{view}" view is shown with its breadcrumb'))
-def view_shown(world: World, view: str) -> None:
-    app = world.start_app()
-    assert app.scope.view == view
-    crumbs = world.widget_text("#crumbs")
-    assert crumbs.count("<") == len(app.scopes)
-
-
 @then(parsers.parse('the breadcrumb is "{text}"'))
 def breadcrumb_is(world: World, text: str) -> None:
     sha = world.fake.builds[0]["revision"][:7]

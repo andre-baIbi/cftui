@@ -12,8 +12,9 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
 from cftui.logs.assemble import BANNER_PREFIX
+from cftui.palette import TEAL
 
-_BANNER_STYLE = Style(bold=True, color="cyan")
+_BANNER_STYLE = Style(bold=True, color=TEAL)
 _MATCH_STYLE = Style(reverse=True)
 _CACHE_MAX = 2000
 

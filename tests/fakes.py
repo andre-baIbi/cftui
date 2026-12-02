@@ -92,11 +92,14 @@ class FakeCodefresh:
         minutes_ago: int = 10,
         branch: str = "main",
         steps: list[tuple[str, str, list[str]]] | None = None,
+        created: datetime | None = None,
+        committer: str | None = "maria",
+        executor: str | None = "andre",
     ) -> str:
         pipe = next(p for p in self.pipelines if p["metadata"]["name"] == pipeline)
         build_id = oid(f"b{name}")
         progress_id = oid(f"pr{name}")
-        created = BASE_TIME - timedelta(minutes=minutes_ago)
+        created = (created or BASE_TIME - timedelta(minutes=minutes_ago)).astimezone(UTC)
         finished = None if status in ("running", "pending") else created + timedelta(minutes=3)
         self.builds.append(
             {
@@ -111,6 +114,8 @@ class FakeCodefresh:
                 "started": (created + timedelta(seconds=4)).isoformat(),
                 "finished": finished.isoformat() if finished else None,
                 "progress": progress_id,
+                "commitAuthor": committer,
+                "userName": executor,
             }
         )
         self.builds.sort(key=lambda b: b["created"], reverse=True)
@@ -166,6 +171,9 @@ class FakeCodefresh:
             doc_steps = [doc_steps[i] for i in order]
         self.logs[f"/logs/{progress_id}.json"] = json.dumps({"steps": doc_steps}).encode()
 
+    def short_sha(self, name: str) -> str:
+        return (name.encode().hex() + "abcdef0123456789")[:7]
+
     def build_id(self, name: str) -> str:
         return oid(f"b{name}")
 
@@ -213,12 +221,12 @@ class FakeCodefresh:
 
     async def _api(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
+        queued = self._queued(request)  # queued failures are answered before any hold
+        if queued is not None:
+            return queued
         gate = self.holds.get(request.url.path)
         if gate is not None:
             await gate.wait()
-        queued = self._queued(request)
-        if queued is not None:
-            return queued
         path, params = request.url.path, request.url.params
         if path == "/api/user":
             return httpx.Response(200, json=self.user)

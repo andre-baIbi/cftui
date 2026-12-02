@@ -26,3 +26,7 @@ Thumbs.db
 
 # Probe output (raw API responses)
 probes-out/
+
+# Coverage data
+.coverage
+htmlcov/
