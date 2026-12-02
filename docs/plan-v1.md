@@ -72,6 +72,7 @@ parameters, export, multiple accounts, metric aggregates.
 | PIPE-001 … PIPE-005 | `pipeline_menu.feature` | V2: pipeline section selector (builds, workflow, triggers, variables, settings) |
 | VAR-001 … VAR-009 | `variables.feature` | V2: pipeline and project variables, secrets never read, masked round-trip gate |
 | TRG-001 … TRG-005, YAML-001 … YAML-006 | `triggers_workflow.feature` | V2: triggers and workflow YAML (view, edit in $EDITOR) |
+| PRB-001 … PRB-007 | `probe_write.feature` | V2: tools/probe-write.sh against a curl stand-in (KEPT / LOST, sandbox only, key never in argv) |
 | SF-001 … SF-014 | `saved_filters.feature` | 0.5.0: saved default filter per screen (`:save-filter`, `:clear-filter`, `:filters`) |
 | RO-009, VIEW-001, PAG-004, NAV-005 … NAV-008, FR-004, LOG-012, SRCH-003, KEY-011 | `views.feature`, `keys.feature` | 0.3.0: behaviours that had no scenario before |
 | MET-002, MET-003 | `tests/unit/test_core.py` | |

@@ -226,9 +226,10 @@ them or add new ones, but cftui never asks Codefresh for the current value.
 - cftui refuses such writes until you confirm in the sandbox that Codefresh keeps the
   stored secret in that case.
 
-To confirm it:
+To confirm it, run the probe. It uses the sandbox project `z_old_1` and picks one of
+its pipelines by itself (preferably one without encrypted variables):
 ```bash
-tools/probe-write.sh --pipeline z_old_1/<a pipeline without encrypted variables>
+tools/probe-write.sh                          # or: --pipeline z_old_1/<name>
 ```
 
 If it prints `OK`, add this to `~/.config/cftui/config.toml`:
@@ -237,8 +238,15 @@ If it prints `OK`, add this to `~/.config/cftui/config.toml`:
 masked_values_verified = true
 ```
 
-The probe only accepts pipelines of the sandbox project `z_old_1`. It adds a temporary
-encrypted variable, checks it, and removes it.
+The probe only accepts pipelines of the sandbox project `z_old_1`. It works in four
+steps:
+1. It adds a temporary encrypted variable with a random value.
+2. It reads the pipeline back. The value comes as `*****`.
+3. It resends the pipeline unchanged, as cftui would.
+4. It reads the variable decrypted: `KEPT` if the value survived, `LOST` if not. Then it
+   removes the variable.
+
+It asks you to type `z_old_1` before the first write.
 
 **Workflows stored in git** (`specTemplate`) show the repository, path and revision. The
 steps live in that file, so edit them in git.
