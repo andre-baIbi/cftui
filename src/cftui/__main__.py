@@ -13,6 +13,7 @@ from cftui import __version__
 from cftui.api.allowlist import Guard
 from cftui.api.audit import AuditLog
 from cftui.api.client import CodefreshClient, make_http_client
+from cftui.palette import ENV_CONFIG, load_palette
 from cftui.redact import Redactor, install_excepthook, setup_debug_log
 from cftui.token import ENV_TOKEN_FILE, TokenError, default_token_path, load_token
 
@@ -22,6 +23,9 @@ Read-only, k9s-style terminal UI for Codefresh Classic.
 
 The API key is read from {default_token_path()} (mode 0600),
 or from the file named by ${ENV_TOKEN_FILE}. It is never accepted as an argument.
+
+Colors can be changed in ~/.config/cftui/config.toml, or in the file named by
+${ENV_CONFIG}. See docs/config.example.toml.
 """
 
 KEY_ARG_MESSAGE = (
@@ -61,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     redactor.add(token.secret.reveal())
     setup_debug_log(state_dir / "debug.log", redactor)
+    palette, palette_warnings = load_palette()
 
     from cftui.app import CfTui
     from cftui.store.service import DataService
@@ -80,9 +85,10 @@ def main(argv: list[str] | None = None) -> int:
         service,
         audit,
         key_id=token.key_id,
-        warnings=token.warnings,
+        warnings=[*token.warnings, *palette_warnings],
         redactor=redactor,
         crash_dir=state_dir,
+        palette=palette,
     )
     app_ref.append(app)
     app.run()

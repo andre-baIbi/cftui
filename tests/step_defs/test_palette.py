@@ -7,7 +7,7 @@ from rich.color import Color
 from rich.style import Style
 from textual.strip import Strip
 
-from cftui.app import STATUS_COLORS
+from cftui.palette import DEFAULT_PALETTE
 from tests.conftest import World
 
 scenarios("palette.feature")
@@ -134,5 +134,5 @@ def header_bg(world: World, expected: str) -> None:
 
 @then(parsers.parse('the status "{status}" is drawn in "{expected}"'))
 def status_color(status: str, expected: str) -> None:
-    style = Style.parse(STATUS_COLORS[status])
+    style = Style.parse(DEFAULT_PALETTE.status_style(status))
     assert _hex(_rgb(style.color)) == expected

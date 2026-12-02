@@ -47,6 +47,7 @@ class FakeCodefresh:
     headers: dict[str, dict[str, str]] = field(default_factory=dict)
     requests: list[httpx.Request] = field(default_factory=list)
     holds: dict[str, asyncio.Event] = field(default_factory=dict)
+    no_total: set[str] = field(default_factory=set)  # pipeline ids without "total"
     user: dict[str, Any] = field(
         default_factory=lambda: {"userName": "abalbi", "activeAccountName": "sandbox"}
     )
@@ -208,7 +209,10 @@ class FakeCodefresh:
         return httpx.MockTransport(self.router().async_handler)
 
     def _queued(self, request: httpx.Request) -> httpx.Response | None:
-        queue = self.failures.get(request.url.path)
+        pipeline = request.url.params.get("pipeline")
+        queue = self.failures.get(f"{request.url.path}#pipeline={pipeline}") if pipeline else None
+        if not queue:
+            queue = self.failures.get(request.url.path)
         if not queue:
             return None
         outcome = queue.pop(0)
@@ -244,7 +248,10 @@ class FakeCodefresh:
                 items = [b for b in items if b["serviceId"] == params["pipeline"]]
             limit, page = int(params.get("limit", 25)), int(params.get("page", 1))
             docs = items[(page - 1) * limit : page * limit]
-            return httpx.Response(200, json={"workflows": {"docs": docs, "total": len(items)}})
+            body: dict[str, Any] = {"docs": docs, "total": len(items)}
+            if params.get("pipeline") in self.no_total:
+                del body["total"]
+            return httpx.Response(200, json={"workflows": body})
         if path.startswith("/api/builds/"):
             build = next((b for b in self.builds if b["id"] == path.rsplit("/", 1)[-1]), None)
             return httpx.Response(200, json=build) if build else httpx.Response(404, json={})

@@ -12,9 +12,8 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
 from cftui.logs.assemble import BANNER_PREFIX
-from cftui.palette import TEAL
+from cftui.palette import DEFAULT_PALETTE
 
-_BANNER_STYLE = Style(bold=True, color=TEAL)
 _MATCH_STYLE = Style(reverse=True)
 _CACHE_MAX = 2000
 
@@ -75,7 +74,8 @@ class LogView(ScrollView, can_focus=True):
             return cached
         line = self.lines[index]
         if line.startswith(BANNER_PREFIX):
-            text = Text(line, style=_BANNER_STYLE)
+            palette = getattr(self.app, "palette", DEFAULT_PALETTE)
+            text = Text(line, style=Style(bold=True, color=palette.primary))
         else:
             text = Text.from_ansi(line)
             text.no_wrap = True

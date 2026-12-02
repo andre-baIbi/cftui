@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from datetime import timedelta
-
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from tests.conftest import World
@@ -90,11 +88,6 @@ def start_with_warning(world: World, text: str) -> None:
     world.start_app()
 
 
-@then(parsers.parse('the flash message contains "{text}"'))
-def flash_contains(world: World, text: str) -> None:
-    assert world.app is not None and text in world.app.flash_text
-
-
 @then("the application has exited")
 def exited(world: World) -> None:
     assert world.app is not None
@@ -108,19 +101,6 @@ def _path(world: World, path: str) -> str:
 @given(parsers.parse('the request count to "{path}" is noted'))
 def note_path(world: World, path: str) -> None:
     world.vars["path_baseline"] = len(world.fake.sent(_path(world, path)))
-
-
-@when(parsers.parse("{seconds:d} seconds pass"))
-def time_passes(world: World, seconds: int) -> None:
-    assert world.app is not None
-    world.clock.now = world.clock.now + timedelta(seconds=seconds)
-    app = world.app
-
-    async def tick() -> None:
-        app._tick()  # one tick of the refresh loop at the new time
-
-    world.run(tick())
-    world.settle()
 
 
 @then(parsers.parse('{count:d} new requests were sent to "{path}"'))

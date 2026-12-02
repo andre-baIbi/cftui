@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from datetime import datetime
 
 from cftui.api.client import CodefreshClient
+from cftui.api.errors import ApiError
 from cftui.api.models import Build, Pipeline, Project, Step
 from cftui.logs.assemble import AssembledLog, assemble
 from cftui.store.freshness import Freshness
@@ -18,7 +20,12 @@ INTERVALS_S: dict[str, float] = {
     "builds-idle": 30,
     "steps": 5,
     "log": 5,
+    "counts": 300,
 }
+
+
+def counts_key(project_id: str) -> str:
+    return f"counts:{project_id}"
 
 
 def builds_key(status: str | None, pipeline_id: str | None) -> str:
@@ -36,6 +43,8 @@ class DataService:
         self.builds: dict[str, Build] = {}
         self.logs: dict[str, AssembledLog] = {}
         self.freshness: dict[str, Freshness] = {}
+        # pipeline id -> all-time build count; None when the API gave no usable total
+        self.build_counts: dict[str, int | None] = {}
 
     # -- freshness ----------------------------------------------------------
     def fresh(self, key: str, interval_s: float) -> Freshness:
@@ -87,6 +96,17 @@ class DataService:
 
             pager = self.pagers[key] = BuildPager(fetch)
         return pager
+
+    async def load_build_counts(self, pipelines: list[Pipeline]) -> None:
+        """Count builds for *pipelines* concurrently; a failed count is stored as None."""
+
+        async def one(pipeline: Pipeline) -> None:
+            try:
+                self.build_counts[pipeline.id] = await self.client.count_builds(pipeline.id)
+            except ApiError:
+                self.build_counts[pipeline.id] = None
+
+        await asyncio.gather(*(one(p) for p in pipelines))
 
     async def load_steps(self, build_id: str) -> list[Step]:
         self.steps[build_id] = await self.client.get_steps(build_id)

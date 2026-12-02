@@ -66,6 +66,8 @@ parameters, export, multiple accounts, metric aggregates.
 | UI-001 … UI-005 | `tables.feature` | Added in 0.2.0: tags, short pipeline names, loading screen, complete rows |
 | BLD-001 … BLD-004 | `builds_columns.feature` | 0.3.0: committer, executor, relative date, filter by date/person |
 | PAL-001 … PAL-005 | `palette.feature` | 0.3.0: Codefresh theme, subtle zebra rows, measured contrast |
+| PL-001 … PL-007 | `build_counts.feature` | 0.4.0: BUILDS column inside a project (all-time, cached 5 min) |
+| CFG-001 … CFG-011 | `palette_config.feature` | 0.4.0: palette from `config.toml`, warnings, contrast check |
 | RO-009, VIEW-001, PAG-004, NAV-005 … NAV-008, FR-004, LOG-012, SRCH-003, KEY-011 | `views.feature`, `keys.feature` | 0.3.0: behaviours that had no scenario before |
 | MET-002, MET-003 | `tests/unit/test_core.py` | |
 
@@ -76,7 +78,9 @@ Every feature has at least one scenario.
 | Technique | Where |
 |---|---|
 | Decision table | BLD-002 (committer/executor field fallback), RO-001 (allow-list) |
-| Boundary values | BLD-003 (midnight, 7-day window, year change), FR-004 (refresh intervals), `test_state.py` (stale at 3× interval) |
+| Equivalence classes (config) | CFG-004 (invalid colors), CFG-005 (unknown keys) |
+| Golden file | CFG-011 (`docs/config.example.toml` equals the defaults) |
+| Boundary values | PL-007 (299 / 300 s cache), BLD-003 (midnight, 7-day window, year change), FR-004 (refresh intervals), `test_state.py` (stale at 3× interval) |
 | Equivalence classes | KEY-010 (token file contents), ERR-5XX (retryable status codes) |
 | State transitions | UI-004 (loading → data, loading → error), `test_state.py` (freshness states) |
 | Measured properties | PAL-002/003 (WCAG contrast on rendered lines), LOG-005 (100 MB timing) |

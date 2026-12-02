@@ -182,11 +182,20 @@ makes sanitized copies for test fixtures. Review them before you commit them.
 | View      | Columns                                                   |
 |-----------|-----------------------------------------------------------|
 | projects  | NAME, PIPELINES (`…` while pipelines load), TAGS          |
-| pipelines | NAME (without the `<project>/` prefix), PROJECT, TAGS     |
+| pipelines | NAME (without the `<project>/` prefix), PROJECT, TAGS; BUILDS inside a project |
 | builds    | STATUS, PIPELINE, BRANCH, SHA, COMMITTER, EXECUTOR, TRIGGER, QUEUE, RUN, DATE, AGE |
 | steps     | NAME, STATUS, DURATION, ATTEMPT                           |
 
 `-` means the value is empty or not returned by the API.
+
+- **BUILDS** is the all-time build count of each pipeline. It appears only inside a project.
+  - Each count is one request (`/api/workflow?pipeline=<id>&limit=1`, which reads `total`).
+  - The counts load in the background, at most 4 requests at a time, and are cached for
+    5 minutes.
+  - `…` means the count is still loading. `?` means the request failed or the response had
+    no `total`.
+  - The global `:pipelines` view has no BUILDS column, to avoid one request per pipeline in
+    the account.
 
 - **COMMITTER** reads the first field present among `commitAuthor`, `committer` and
   `commitAuthorName`.
@@ -225,6 +234,31 @@ The palette comes from the Codefresh docs site stylesheet:
 | running                       | `#508EEB` |
 | approval                      | `#646FD4` |
 | terminated                    | `#F78132` |
+
+### Custom colors
+
+Copy [`docs/config.example.toml`](docs/config.example.toml) to `~/.config/cftui/config.toml`
+and change only the keys you need. To use another file, set `CFTUI_CONFIG`.
+
+```toml
+[palette]
+cursor  = "#FFB300"   # selected row
+odd_row = "#1A2430"   # zebra stripe
+
+[palette.status]
+failed  = "#FF5252"
+```
+
+- Keys: `background, odd_row, surface, panel, primary, cursor, cursor_text, header,
+  header_text, accent, foreground, muted, error, warning`.
+- Statuses under `[palette.status]`: `running, pending, delayed, approval, success, failed,
+  terminated, denied`.
+- Colors are `#RRGGBB` or `#RGB`.
+- Missing keys keep the defaults.
+- An unknown key, an invalid color or invalid TOML is reported in the status line and
+  ignored. cftui still starts.
+- If text would be hard to read (contrast below 4.5:1), cftui applies the color but shows a
+  warning.
 
 The contrast between even and odd rows is 1.08:1, so the stripes are subtle. Text keeps a
 contrast of at least 7:1 on both row colors, and at least 4.5:1 on the cursor row. Tests

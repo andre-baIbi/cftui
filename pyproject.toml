@@ -1,6 +1,6 @@
 [project]
 name = "cftui"
-version = "0.3.0"
+version = "0.4.0"
 description = "Read-only, k9s-style terminal UI for Codefresh Classic"
 readme = "README.md"
 requires-python = ">=3.12"

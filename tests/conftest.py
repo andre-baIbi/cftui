@@ -7,7 +7,7 @@ import asyncio
 import contextlib
 import re
 from collections.abc import Coroutine, Iterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +72,7 @@ class World:
         self.result: Any = None
         self.vars: dict[str, Any] = {}
         self.startup_warnings: list[str] = []
+        self.palette: Any = None
 
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         return self.loop.run_until_complete(coro)
@@ -92,6 +93,7 @@ class World:
                 self.audit,
                 key_id=KEY.split(".")[0],
                 warnings=self.startup_warnings,
+                palette=self.palette,
                 clock=self.clock,
                 tick_s=3600,
             )
@@ -256,6 +258,7 @@ def fails(world: World, path: str, times: int, status: int) -> None:
     world.fake.fail(path, *([status] * times))
 
 
+@given(parsers.parse('I opened the row "{name}"'))
 @when(parsers.parse('I open the row "{name}"'))
 def open_row(world: World, name: str) -> None:
     world.start_app()
@@ -348,3 +351,21 @@ def view_shown(world: World, view: str) -> None:
     assert app.scope.view == view
     crumbs = world.widget_text("#crumbs")
     assert crumbs.count("<") == len(app.scopes)
+
+
+@when(parsers.parse("{seconds:d} seconds pass"))
+def time_passes(world: World, seconds: int) -> None:
+    assert world.app is not None
+    world.clock.now = world.clock.now + timedelta(seconds=seconds)
+    app = world.app
+
+    async def tick() -> None:
+        app._tick()  # one tick of the refresh loop at the new time
+
+    world.run(tick())
+    world.settle()
+
+
+@then(parsers.parse('the flash message contains "{text}"'))
+def flash_contains(world: World, text: str) -> None:
+    assert world.app is not None and text in world.app.flash_text

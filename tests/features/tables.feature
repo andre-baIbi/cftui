@@ -21,7 +21,7 @@ Feature: Resource tables
     When I type ":projects" and press enter
     And I open the row "automacoes-avante-devops"
     Then the title shows "pipelines(automacoes-avante-devops)"
-    And the table columns are "NAME, PROJECT, TAGS"
+    And the table columns are "NAME, PROJECT, TAGS, BUILDS"
     And the row "codefresh-override-shutdown-build" shows "ops" in column "TAGS"
     And the row "old" shows "-" in column "TAGS"
     And no row in column "NAME" contains "/"

@@ -175,6 +175,17 @@ class CodefreshClient:
         raw = container.get("docs", []) if isinstance(container, Mapping) else []
         return [Build.parse(b) for b in raw]
 
+    async def count_builds(self, pipeline_id: str) -> int | None:
+        """All-time build count of a pipeline: one request with limit=1, read `total`."""
+        data = await self._get_json(
+            f"{API_BASE}/workflow", {"limit": 1, "page": 1, "pipeline": pipeline_id}
+        )
+        container = data.get("workflows", data) if isinstance(data, Mapping) else {}
+        total = container.get("total") if isinstance(container, Mapping) else None
+        return (
+            int(total) if isinstance(total, int | float) and not isinstance(total, bool) else None
+        )
+
     async def get_build(self, build_id: str) -> Build:
         return Build.parse(await self._get_json(f"{API_BASE}/builds/{build_id}"))
 

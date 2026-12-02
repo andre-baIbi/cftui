@@ -35,17 +35,9 @@ from cftui.api.models import (
     fmt_tags,
 )
 from cftui.fuzzy import fuzzy_filter
-from cftui.palette import (
-    CODEFRESH_THEME,
-    CORAL,
-    MINT,
-    NAVY,
-    STATUS_COLORS,
-    TABLE_CSS,
-    YELLOW,
-)
+from cftui.palette import DEFAULT_PALETTE, TABLE_CSS, Palette
 from cftui.redact import Redactor, write_crash_report
-from cftui.store.service import INTERVALS_S, DataService, builds_key
+from cftui.store.service import INTERVALS_S, DataService, builds_key, counts_key
 from cftui.views.log_view import LogView
 
 log = logging.getLogger("cftui.app")
@@ -128,6 +120,13 @@ class ResourceTable(DataTable[Any]):
     ]
 
 
+def _count(counts: dict[str, int | None], pipeline_id: str) -> str:
+    if pipeline_id not in counts:
+        return "…"
+    value = counts[pipeline_id]
+    return "?" if value is None else str(value)
+
+
 def _fit(text: str, width: int) -> str:
     """Shorten *text* to *width* cells with a trailing ellipsis."""
     return text if cell_len(text) <= width else text[: width - 1] + "…"
@@ -192,10 +191,13 @@ class CfTui(App[None]):
         tick_s: float = 1.0,
         redactor: Redactor | None = None,
         crash_dir: Path | None = None,
+        palette: Palette | None = None,
     ) -> None:
         super().__init__()
-        self.register_theme(CODEFRESH_THEME)
-        self.theme = CODEFRESH_THEME.name
+        self.palette = palette or DEFAULT_PALETTE
+        theme = self.palette.theme()
+        self.register_theme(theme)
+        self.theme = theme.name
         self.redactor = redactor or Redactor()
         self.crash_dir = crash_dir
         self.service = service
@@ -226,7 +228,9 @@ class CfTui(App[None]):
                 self.crash_dir, type(exc), exc, exc.__traceback__, self.redactor
             )
             message += f" Redacted report: {path}"
-        self._exit_renderables.append(Text(self.redactor(message), style=f"bold {CORAL}"))
+        self._exit_renderables.append(
+            Text(self.redactor(message), style=f"bold {self.palette.error}")
+        )
         self._close_messages_no_wait()
 
     # -- layout -------------------------------------------------------------
@@ -264,7 +268,7 @@ class CfTui(App[None]):
     # -- status / header ----------------------------------------------------
     def flash(self, text: str, level: str = "info") -> None:
         self.flash_text = text
-        color = {"error": CORAL, "warning": YELLOW}.get(level, "")
+        color = {"error": self.palette.error, "warning": self.palette.warning}.get(level, "")
         self.query_one("#flash", Static).update(Text(text, style=color))
 
     def _on_call(self, record: CallRecord) -> None:
@@ -289,9 +293,11 @@ class CfTui(App[None]):
         header = Text()
         header.append(" cftui ", style="bold")
         header.append(f" {who} ")
-        header.append(" [RO] ", style=f"bold {NAVY} on {MINT}")
+        header.append(" [RO] ", style=f"bold {self.palette.background} on {self.palette.accent}")
         if self.throttled:
-            header.append(" throttled ", style=f"bold {NAVY} on {YELLOW}")
+            header.append(
+                " throttled ", style=f"bold {self.palette.background} on {self.palette.warning}"
+            )
         header.append(f"  {last_text}   ?:help  ::cmd  /:filter")
         self.query_one("#header", Static).update(header)
 
@@ -302,7 +308,7 @@ class CfTui(App[None]):
             title += f" </{self.scope.filter}>"
         fresh = self._current_freshness()
         right = fresh.label(now) if fresh else ""
-        style = f"bold {CORAL}" if fresh and fresh.is_stale(now) else ""
+        style = f"bold {self.palette.error}" if fresh and fresh.is_stale(now) else ""
         line = Text(f"{title} ─── ")
         line.append(right, style=style)
         self.query_one("#title", Static).update(line)
@@ -336,6 +342,7 @@ class CfTui(App[None]):
 
     def _tick(self) -> None:
         self.update_chrome()
+        self._tick_counts()
         source = self._source(self.scope)
         if source is None:
             return
@@ -349,6 +356,31 @@ class CfTui(App[None]):
         if view == "logs" and build and build.id in self.service.logs:
             return
         self.refresh_source(self.scope)
+
+    def _tick_counts(self) -> None:
+        project = self.scope.project
+        if self.scope.view != "pipelines" or project is None or not self.service.pipelines:
+            return
+        fresh = self.service.fresh(counts_key(project.id), INTERVALS_S["counts"])
+        if fresh.due(self.clock()):
+            self.refresh_counts(project)
+
+    def refresh_counts(self, project: Project) -> None:
+        """Load the build counts of *project*'s pipelines in the background (PL-001)."""
+        key = counts_key(project.id)
+        fresh = self.service.fresh(key, INTERVALS_S["counts"])
+        if fresh.refreshing:
+            return
+        fresh.start(self.clock())
+        pipelines = self.service.pipelines_for(project)
+
+        async def load() -> None:
+            await self.service.load_build_counts(pipelines)
+            fresh.succeed(self.clock())
+            if key in self._dependencies(self.scope):
+                self.render_view()
+
+        self.run_worker(load(), group=key, exclusive=True)
 
     def _build_active(self) -> bool:
         build = self.scope.build
@@ -389,12 +421,16 @@ class CfTui(App[None]):
             self.render_view()
         else:
             self.update_chrome()
+        if key == "pipelines":
+            self._tick_counts()
 
     def _dependencies(self, scope: Scope) -> set[str]:
         source = self._source(scope)
         keys = {source[0]} if source else set()
         if scope.view == "projects":
             keys.add("pipelines")
+        if scope.view == "pipelines" and scope.project is not None:
+            keys.add(counts_key(scope.project.id))
         return keys
 
     def _loader(self, scope: Scope) -> Callable[[], Awaitable[Any]]:
@@ -539,8 +575,15 @@ class CfTui(App[None]):
             for query in (scope.text_filter, scope.filter):
                 if query:
                     items = fuzzy_filter(query, items, _name_and_tags)
-            rows = [(p.short_name, p.project or "-", fmt_tags(p.tags)) for p in items]
-            return ["NAME", "PROJECT", "TAGS"], rows, items
+            if scope.project is None:  # global view: no counts (one request per pipeline)
+                rows = [(p.short_name, p.project or "-", fmt_tags(p.tags)) for p in items]
+                return ["NAME", "PROJECT", "TAGS"], rows, items
+            counts = service.build_counts
+            rows = [
+                (p.short_name, p.project or "-", fmt_tags(p.tags), _count(counts, p.id))
+                for p in items
+            ]
+            return ["NAME", "PROJECT", "TAGS", "BUILDS"], rows, items
         if scope.view == "builds":
             pager = service.pagers.get(
                 builds_key(scope.status, scope.pipeline.id if scope.pipeline else None)
@@ -565,7 +608,7 @@ class CfTui(App[None]):
                 items = fuzzy_filter(scope.filter, items, build_key)
             rows = [
                 (
-                    Text(b.status, style=STATUS_COLORS.get(b.status, ""), justify="left"),
+                    Text(b.status, style=self.palette.status_style(b.status), justify="left"),
                     _fit(b.pipeline_name, 40),
                     _fit(b.branch, 24),
                     b.short_sha,
@@ -601,7 +644,7 @@ class CfTui(App[None]):
             rows = [
                 (
                     s.name,
-                    Text(s.status, style=STATUS_COLORS.get(s.status, ""), justify="left"),
+                    Text(s.status, style=self.palette.status_style(s.status), justify="left"),
                     fmt_duration(s.duration(now)),
                     f"{s.attempt}/{s.max_attempts}" if s.max_attempts else "-",
                 )
@@ -617,7 +660,7 @@ class CfTui(App[None]):
                     r.label,
                     Text(
                         r.outcome,
-                        style=f"bold {CORAL}" if r.outcome == "blocked" else "",
+                        style=f"bold {self.palette.error}" if r.outcome == "blocked" else "",
                         justify="left",
                     ),
                     str(r.status or "-"),
@@ -681,6 +724,7 @@ class CfTui(App[None]):
             fresh = self.service.fresh(*source)
             if fresh.last_success is None or self.scope.view in ("builds", "steps"):
                 self.refresh_source(self.scope)
+        self._tick_counts()
         self.render_view()
 
     def selected(self) -> Any:

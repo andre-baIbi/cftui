@@ -1,0 +1,29 @@
+# cftui color palette. Copy to ~/.config/cftui/config.toml and change what you need.
+# Missing keys keep these Codefresh defaults. Colors are #RRGGBB or #RGB.
+# A bad key or value is reported in the status line and ignored.
+
+[palette]
+background  = "#212437"  # screen and even table rows
+odd_row     = "#262A3E"  # odd table rows (keep it close to background)
+surface     = "#2B2E41"  # input and panel surfaces
+panel       = "#35384B"  # header bar, breadcrumbs, row under the mouse
+primary     = "#11B5A4"  # log step banners
+cursor      = "#11B5A4"  # selected row
+cursor_text = "#212437"  # text on the selected row
+header      = "#3D7C84"  # table header
+header_text = "#F7F9F9"  # text on the table header
+accent      = "#5FFFBF"  # view title and [RO] badge
+foreground  = "#F7F9F9"  # text
+muted       = "#8C91C0"  # secondary text
+error       = "#F57F7F"  # errors and STALE
+warning     = "#FFE484"  # warnings and the throttled badge
+
+[palette.status]
+running    = "#508EEB"
+pending    = "#FFE484"
+delayed    = "#FFE484"
+approval   = "#646FD4"
+success    = "#5FFFBF"
+failed     = "#F57F7F"
+terminated = "#F78132"
+denied     = "#F57F7F"
