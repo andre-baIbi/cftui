@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+
+# Secrets and sensitive captures — never commit
+token
+*.token
+cf_token.txt
+.env
+*.hdr
+*.har
+tests/fixtures/raw/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Probe output (raw API responses)
+probes-out/
