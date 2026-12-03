@@ -1,7 +1,8 @@
 # language: en
 Feature: Codefresh color palette
-  The UI uses the Codefresh palette (taken from the official docs site CSS). Table rows
-  alternate with a subtle background difference, like a spreadsheet.
+  The app background is black and the text is white. Everything else (cursor, table header,
+  badges, statuses, bars) uses the Codefresh palette, taken from the official docs site CSS.
+  Table rows alternate with a subtle background difference, like a spreadsheet.
 
   Background:
     Given 6 pipelines exist in project "api"
@@ -16,10 +17,10 @@ Feature: Codefresh color palette
       | primary    | #11B5A4 |
       | secondary  | #3D7C84 |
       | accent     | #5FFFBF |
-      | background | #212437 |
+      | background | #000000 |
       | surface    | #2B2E41 |
       | panel      | #35384B |
-      | foreground | #F7F9F9 |
+      | foreground | #FFFFFF |
       | warning    | #FFE484 |
       | error      | #F57F7F |
 
@@ -55,3 +56,24 @@ Feature: Codefresh color palette
       | PENDING    | #FFE484 |
       | APPROVAL   | #646FD4 |
       | TERMINATED | #F78132 |
+
+  # Measured on the rendered lines (2.2.0: black background, white text).
+  @PAL-006 @high
+  Scenario: The screen is black and the text is white
+    When I move the cursor away from rows 2 and 3
+    Then row 3 of the table is drawn on "#000000" with text "#FFFFFF"
+    And row 2 of the table is drawn on "#0B0D17" with text "#FFFFFF"
+    And the empty area below the table is drawn on "#000000"
+    And the title line is drawn on "#000000"
+    And the breadcrumb bar keeps the Codefresh panel color "#35384B"
+
+  @PAL-006 @high
+  Scenario: Logs are drawn in white on black
+    Given pipeline "api/pipeline-0" has a finished build "b1"
+    And I typed ":builds"
+    And I pressed "l"
+    Then the log view is drawn on "#000000" with text "#FFFFFF"
+
+  @PAL-007 @medium
+  Scenario: The cursor row keeps the Codefresh teal with dark text
+    Then the cursor row is drawn on "#11B5A4" with text "#212437"

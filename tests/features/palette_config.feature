@@ -61,7 +61,7 @@ Feature: Custom color palette from a configuration file
       background = <value>
       """
     When the palette is loaded
-    Then the palette value "background" is "#212437"
+    Then the palette value "background" is "#000000"
     And the palette warnings include "invalid color for 'background': <shown> (use #RRGGBB)"
 
     Examples:
@@ -131,11 +131,11 @@ Feature: Custom color palette from a configuration file
     Given the config file contains
       """
       [palette]
-      foreground = "#2A2D40"
+      foreground = "#1A1A1A"
       """
     When the palette is loaded
-    Then the palette value "foreground" is "#2A2D40"
-    And the palette warnings include "low contrast: foreground on background is 1.1:1 (4.5:1 recommended)"
+    Then the palette value "foreground" is "#1A1A1A"
+    And the palette warnings include "low contrast: foreground on background is 1.2:1 (4.5:1 recommended)"
 
   @CFG-010 @high
   Scenario: The warnings are shown in the status line and cftui still starts

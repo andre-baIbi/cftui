@@ -91,13 +91,17 @@ class LogView(ScrollView, can_focus=True):
         scroll_x, scroll_y = self.scroll_offset
         index = scroll_y + y
         width = self.scrollable_content_region.width
+        base = self.rich_style  # the app background and text color (PAL-006)
         if index >= len(self.lines):
-            return Strip.blank(width)
+            return Strip.blank(width, base)
         segments = [
             seg for seg in self._text(index).render(self.app.console, end="") if seg.text != "\n"
         ]
         strip = Strip(segments).crop(scroll_x, scroll_x + width)
-        return strip.extend_cell_length(width) if strip.cell_length < width else strip
+        if strip.cell_length < width:
+            strip = strip.extend_cell_length(width)
+        # Unstyled log text would otherwise use the terminal's own colors.
+        return strip.apply_style(base)
 
     # -- actions ------------------------------------------------------------
     def jump_to(self, index: int) -> None:

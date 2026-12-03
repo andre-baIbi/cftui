@@ -67,7 +67,8 @@ parameters, export, multiple accounts, metric aggregates.
 | BLD-001 … BLD-004 | `builds_columns.feature` | 0.3.0: committer, executor, relative date, filter by date/person |
 | PAL-001 … PAL-005 | `palette.feature` | 0.3.0: Codefresh theme, subtle zebra rows, measured contrast |
 | PL-001 … PL-007 | `build_counts.feature` | 0.4.0: BUILDS column inside a project (all-time, cached 5 min) |
-| CFG-001 … CFG-011 | `palette_config.feature` | 0.4.0: palette from `config.toml`, warnings, contrast check |
+| PAL-006, PAL-007 | `palette.feature` | 2.2.0: black background, white text (tables, title, logs); cursor keeps Codefresh teal |
+| CFG-001 … CFG-012 | `palette_config.feature` | 0.4.0: palette from `config.toml`, warnings, contrast check; CFG-012 (2.1.0) leftover `[write]` |
 | RW-001 … RW-009 | `write_mode.feature` | V2: read + write mode, banner, confirmation, write allow-list |
 | PIPE-001 … PIPE-005 | `pipeline_menu.feature` | V2: pipeline section selector (builds, workflow, triggers, variables, settings) |
 | VAR-001, VAR-002, VAR-010, VAR-011 | `variables.feature` | 2.1.0: variables are view only (ADR 0005); VAR-003 … VAR-009 removed with the editing feature |

@@ -1,6 +1,7 @@
 """Color palette: Codefresh defaults, optionally changed by a TOML configuration file.
 
-The defaults come from the official docs site stylesheet
+The app background is black and the text is white. The other defaults come from the
+official docs site stylesheet
 (github.com/codefresh-io/docs.codefresh.io, assets/css/docs.min.css):
 navbar #212437, buttons #35384B, inputs #2B2E41, links #11B5A4, table headers #3D7C84,
 badge #5FFFBF, muted text #8C91C0, light text #F7F9F9, accents #F57F7F #F78132 #FFE484
@@ -9,7 +10,7 @@ badge #5FFFBF, muted text #8C91C0, light text #F7F9F9, accents #F57F7F #F78132 #
 Configuration (~/.config/cftui/config.toml, or the file named by $CFTUI_CONFIG):
 
     [palette]
-    background = "#212437"
+    background = "#000000"
     cursor = "#11B5A4"
 
     [palette.status]
@@ -49,8 +50,8 @@ _BOLD_STATUS: Final = frozenset({"running", "failed"})
 
 @dataclass(frozen=True)
 class Palette:
-    background: str = "#212437"  # screen and even rows
-    odd_row: str = "#262A3E"  # contrast 1.08 against background: subtle, like a spreadsheet
+    background: str = "#000000"  # screen and even rows
+    odd_row: str = "#0B0D17"  # Codefresh navy, near black: contrast 1.08 against black
     surface: str = "#2B2E41"
     panel: str = "#35384B"  # header bar, breadcrumbs, row hover
     primary: str = "#11B5A4"  # log step banners, theme primary
@@ -59,7 +60,7 @@ class Palette:
     header: str = "#3D7C84"  # table header
     header_text: str = "#F7F9F9"
     accent: str = "#5FFFBF"  # view title, [RO] badge
-    foreground: str = "#F7F9F9"
+    foreground: str = "#FFFFFF"
     muted: str = "#8C91C0"
     error: str = "#F57F7F"
     warning: str = "#FFE484"

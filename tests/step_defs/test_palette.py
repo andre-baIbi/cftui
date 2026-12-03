@@ -136,3 +136,55 @@ def header_bg(world: World, expected: str) -> None:
 def status_color(status: str, expected: str) -> None:
     style = Style.parse(DEFAULT_PALETTE.status_style(status))
     assert _hex(_rgb(style.color)) == expected
+
+
+def _widget_line(world: World, selector: str, y: int = 0) -> Strip:
+    from textual.geometry import Region
+
+    assert world.app is not None
+    widget = world.app.query_one(selector)
+    return widget.render_lines(Region(0, y, widget.size.width, 1))[0]
+
+
+def _colors(strip: Strip, *, text: bool = True) -> tuple[str, str | None]:
+    style = (
+        _first_text_style(strip) if text else next(s.style for s in strip if s.style is not None)
+    )
+    fg = _hex(_rgb(style.color)) if text and style.color is not None else None
+    return _hex(_rgb(style.bgcolor)), fg
+
+
+@then(parsers.parse('row {row:d} of the table is drawn on "{bg}" with text "{fg}"'))
+def row_drawn(world: World, row: int, bg: str, fg: str) -> None:
+    assert _colors(_line(world, row)) == (bg, fg)
+
+
+@then(parsers.parse('the empty area below the table is drawn on "{bg}"'))
+def below_table(world: World, bg: str) -> None:
+    assert world.app is not None
+    blank = _line(world, world.app.table.row_count + 3)
+    assert _colors(blank, text=False)[0] == bg
+
+
+@then(parsers.parse('the title line is drawn on "{bg}"'))
+def title_line(world: World, bg: str) -> None:
+    assert _colors(_widget_line(world, "#title"))[0] == bg
+
+
+@then(parsers.parse('the breadcrumb bar keeps the Codefresh panel color "{bg}"'))
+def crumbs_bar(world: World, bg: str) -> None:
+    assert _colors(_widget_line(world, "#crumbs"))[0] == bg
+
+
+@then(parsers.parse('the log view is drawn on "{bg}" with text "{fg}"'))
+def log_drawn(world: World, bg: str, fg: str) -> None:
+    assert world.app is not None and world.app.scope.view == "logs"
+    lines = world.app.log_view.lines
+    y = next(i for i, line in enumerate(lines) if line.strip() and not line.startswith("── "))
+    assert _colors(_widget_line(world, "#log", y)) == (bg, fg)
+
+
+@then(parsers.parse('the cursor row is drawn on "{bg}" with text "{fg}"'))
+def cursor_drawn(world: World, bg: str, fg: str) -> None:
+    assert world.app is not None
+    assert _colors(_line(world, world.app.table.cursor_row + 1)) == (bg, fg)

@@ -297,12 +297,14 @@ the filter falls back to fuzzy matching: `/apdep` finds `api/deploy`.
 
 ## Colors
 
-The palette comes from the Codefresh docs site stylesheet:
+The background is black and the text is white. The other colors come from the Codefresh
+docs site stylesheet:
 
 | Role                          | Color     |
 |-------------------------------|-----------|
-| background, even rows         | `#212437` |
-| odd rows                      | `#262A3E` |
+| background, even rows         | `#000000` |
+| odd rows                      | `#0B0D17` |
+| text (tables and logs)        | `#FFFFFF` |
 | cursor row                    | `#11B5A4` |
 | table header                  | `#3D7C84` |
 | accent, success, `[RO]` badge | `#5FFFBF` |
@@ -339,7 +341,8 @@ failed  = "#FF5252"
 
 The contrast between even and odd rows is 1.08:1, so the stripes are subtle. Text keeps a
 contrast of at least 7:1 on both row colors, and at least 4.5:1 on the cursor row. Tests
-measure these values on the rendered screen (`palette.feature`).
+measure these values and the black and white colors on the rendered screen
+(`palette.feature`).
 
 ### Confirm the build fields
 
