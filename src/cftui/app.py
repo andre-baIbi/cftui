@@ -61,6 +61,7 @@ KEY_HELP: tuple[tuple[str, str], ...] = (
     ("g / G", "top / bottom (table or log)"),
     ("1 … 5", "pipeline: builds, workflow, triggers, variables, settings"),
     ("v", "variables of the selected or current project"),
+    ("s", "variables: sort by name / original order"),
     ("e", "edit the inline workflow in $EDITOR — read + write only"),
     ("d", "delete a trigger — read + write only"),
     ("space", "enable or disable a git trigger — read + write only"),
@@ -90,6 +91,9 @@ MASKED_HINT = (
     "blocked: {name} has encrypted variables, and a change would overwrite them with *****"
 )
 VARIABLES_READ_ONLY = "variables are read-only in cftui: change them in the Codefresh UI"
+SORTED_BY_NAME = "variables: sorted by name (s: original order)"
+SORTED_ORIGINAL = "variables: original order (s: sort by name)"
+SORT_ONLY_VARIABLES = "s sorts the variables view only"
 MAX_COLUMN_WIDTH = 80
 
 
@@ -158,6 +162,7 @@ class ResourceTable(DataTable[Any]):
         Binding("d", "app.delete_item", "delete", show=False),
         Binding("space", "app.toggle_item", "toggle", show=False),
         Binding("v", "app.open_variables", "variables", show=False),
+        Binding("s", "app.sort_variables", "sort", show=False),
         *(
             Binding(str(i), f"app.open_section({i})", SECTIONS[i - 1], show=False)
             for i in range(1, len(SECTIONS) + 1)
@@ -278,6 +283,7 @@ class CfTui(App[None]):
         self.throttled = False
         self.violation: str | None = None
         self._row_keys: list[Any] = []
+        self.variables_by_name = False  # session-wide order of the variables views (VAR-012)
         self._scopes_info: list[str] | None = None
         self._log_key: tuple[Any, ...] | None = None
         audit.subscribe(self._on_call)
@@ -375,6 +381,8 @@ class CfTui(App[None]):
         title = f"─ {self.scope.title}"
         if self.scope.view in RESOURCE_VIEWS and self.load_state(self.scope) is None:
             title += f"[{len(self._row_keys)}]"
+        if self.scope.view == "variables" and self.variables_by_name:
+            title += " [by name]"
         if self.scope.filter:
             title += f" </{self.scope.filter}>"
             key = filter_key(self.scope)
@@ -784,6 +792,9 @@ class CfTui(App[None]):
             vars_ = spec.variables(target[0], target[1]) if target else []
             if scope.filter:
                 vars_ = fuzzy_filter(scope.filter, vars_, lambda v: v.key)
+            if self.variables_by_name:
+                # Case ignored; keys that differ only in case: uppercase first (VAR-015).
+                vars_ = sorted(vars_, key=lambda v: (v.key.casefold(), v.key))
             rows = [(v.key, v.shown, "yes" if v.encrypted else "no") for v in vars_]
             return ["KEY", "VALUE", "ENCRYPTED"], rows, vars_
         if scope.view == "triggers" and scope.pipeline:
@@ -983,6 +994,21 @@ class CfTui(App[None]):
     def action_add_item(self) -> None:
         if self.scope.view == "variables":
             self._variables_read_only()
+
+    def action_sort_variables(self) -> None:
+        """Switch the variables between the original order and the order by name (VAR-013).
+
+        The order is a screen setting: it never sends a request (VAR-019).
+        """
+        if self.scope.view != "variables":
+            self.flash(SORT_ONLY_VARIABLES)
+            return
+        selected = self.selected()
+        self.variables_by_name = not self.variables_by_name
+        self.render_view()
+        if selected in self._row_keys:
+            self.table.move_cursor(row=self._row_keys.index(selected), animate=False)
+        self.flash(SORTED_BY_NAME if self.variables_by_name else SORTED_ORIGINAL)
 
     def _variables_read_only(self) -> None:
         """ADR 0005: no API changes one variable; resending the list destroys the secrets."""

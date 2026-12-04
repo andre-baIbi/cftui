@@ -143,6 +143,7 @@ Status arguments for `builds`: `running`, `pending`, `pending-approval`, `succes
 | `enter`       | Open the selected item (project → pipelines → pipeline sections → …) |
 | `1` … `5`     | In a pipeline: builds, workflow, triggers, variables, settings |
 | `v`           | Variables of the selected (or current) project           |
+| `s`           | Variables: sort by name, or back to the original order   |
 | `e`           | Edit the inline workflow in `$EDITOR` (read + write mode only) |
 | `d`           | Delete a trigger (read + write mode only)                |
 | `space`       | Enable or disable a git trigger (read + write mode only) |
@@ -219,7 +220,8 @@ allow-list refused a request. That indicates a bug, so please report it.
 
 **Variables are view only.** Pipeline variables are in section `4`. Project variables
 open with `v` on a project row. Encrypted values show as `*****`, and cftui never reads
-them. To change a variable, use the Codefresh UI.
+them. Press `s` to sort them by name (case ignored), and again for the original order.
+To change a variable, use the Codefresh UI.
 
 **Why variables are view only, and why some pipelines cannot be written at all:**
 - The API has no way to change one variable. A change must resend the whole pipeline,
