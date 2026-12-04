@@ -27,3 +27,6 @@ success    = "#5FFFBF"
 failed     = "#F57F7F"
 terminated = "#F78132"
 denied     = "#F57F7F"
+
+[startup]
+splash = true  # show the cftui logo for 3 seconds when cftui starts (false: no splash)

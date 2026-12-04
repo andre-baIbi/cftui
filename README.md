@@ -1,5 +1,51 @@
 # cftui — Codefresh Classic TUI
 
+```text
+               ████                                                              ████
+           █████████                                                            █████████
+         ██████████                                                              ██████████
+       █████████                                                                    █████████
+      ████████                                                                        █████████
+    █████████    █████████                                                             █████████
+   █████████      ██████████████                                    ████████████████    █████████
+   ████████        ████████████████                            ███████████████████       ████████
+  ████████          ███████████████████                   ███████████████████████        █████████
+ █████████          ██████████████████████             █████████████████████████          █████████
+ █████████          █████████  █████████████        ███████████████████████████            ████████
+█████████            █████████   ██████████████     ██████████████████████████             █████████
+█████████             █████████    ██████████████     ████████████████████████             █████████
+█████████             ███████████   ███████████████    ██████████████████████              █████████
+█████████             ████████████    ██████████████    ████████████████████               █████████
+█████████              ███████████     ██████████████    ██████████████████                █████████
+█████████              ████████████     ██████████████   ██████████████████                █████████
+█████████               ████████████      ████████████    █████████████████                █████████
+█████████               ████████████      █████████████    ███████████████                 █████████
+█████████                ████████████      █████████████   ██████████████                  █████████
+█████████                █████████████      ████████████   █████████████                   █████████
+█████████                 █████████████      ███████████   ████████████                    █████████
+█████████                  ██████████████     ██████████   ██████████                      █████████
+█████████                   ██████████████    ██████████   █████████                       █████████
+ █████████                    ███████████████  █████████   ██████                         █████████
+ █████████                      ████████████████████████   ███                            █████████
+  █████████                       █████████████████████                                  █████████
+   █████████                          █████████████████                                 █████████
+    ████████                              ██████████████                                ████████
+     █████████                                     ████████                           █████████
+      █████████                                      ██████████                      █████████
+        █████████                                       ███████                    █████████
+          ██████████                                                            ██████████
+             ███████                                                            ███████
+                 ██                                                              ██
+
+
+
+                              ▄████▄   ██████▀  ████████  ██    ██  ██
+                             ██▀       ██          ██     ██    ██  ██
+                             ██        █████       ██     ██    ██  ██
+                             ██▄       ██          ██     ██▄  ▄██  ██
+                              ▀████▀   ██          ██      ▀████▀   ██
+```
+
 A k9s-style terminal UI for Codefresh Classic pipelines and builds. It starts read-only.
 Since V2, a DevOps engineer can also change git triggers, delete event triggers and edit
 the inline workflow YAML, after enabling read + write mode for the session. Variables can
@@ -103,6 +149,11 @@ The allow-list in cftui is the main guarantee. A read-only key is a second layer
 ```bash
 cftui
 ```
+
+cftui starts with a splash screen that shows only the logo above, for 3 seconds. The data
+loads behind it. Press any key or click to close it early; that key does nothing else. In a
+terminal smaller than 100 x 43 only the word "CFTUI" is shown, and below 41 x 5 there is no
+splash. To turn it off, see [Startup](#startup).
 
 The first screen is the project list. The header shows your account and user, the green
 `[RO]` badge, and the time of the last successful refresh.
@@ -345,6 +396,18 @@ The contrast between even and odd rows is 1.08:1, so the stripes are subtle. Tex
 contrast of at least 7:1 on both row colors, and at least 4.5:1 on the cursor row. Tests
 measure these values and the black and white colors on the rendered screen
 (`palette.feature`).
+
+### Startup
+
+The splash screen is on by default. To turn it off, add this to the same config file:
+
+```toml
+[startup]
+splash = false
+```
+
+`splash` takes `true` or `false`. Any other value, or an unknown key in `[startup]`, is
+reported in the status line and ignored, and the splash stays on.
 
 ### Confirm the build fields
 

@@ -16,6 +16,7 @@ from cftui.api.client import CodefreshClient, make_http_client
 from cftui.filters import SavedFilters
 from cftui.palette import ENV_CONFIG, load_palette
 from cftui.redact import Redactor, install_excepthook, setup_debug_log
+from cftui.startup import load_startup
 from cftui.token import ENV_TOKEN_FILE, TokenError, default_token_path, load_token
 
 USAGE = f"""usage: cftui [--version] [--help]
@@ -67,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     redactor.add(token.secret.reveal())
     setup_debug_log(state_dir / "debug.log", redactor)
     palette, palette_warnings = load_palette()
+    startup, startup_warnings = load_startup()
     filters = SavedFilters(state_dir / "filters.json")
 
     from cftui.app import CfTui
@@ -87,11 +89,12 @@ def main(argv: list[str] | None = None) -> int:
         service,
         audit,
         key_id=token.key_id,
-        warnings=[*token.warnings, *palette_warnings],
+        warnings=[*token.warnings, *palette_warnings, *startup_warnings],
         redactor=redactor,
         crash_dir=state_dir,
         palette=palette,
         filters=filters,
+        splash=startup.splash,
     )
     app_ref.append(app)
     app.run()

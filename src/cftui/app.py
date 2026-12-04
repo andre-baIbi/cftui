@@ -46,6 +46,7 @@ from cftui.redact import Redactor, write_crash_report
 from cftui.store.service import INTERVALS_S, DataService, builds_key, counts_key
 from cftui.views.log_view import LogView
 from cftui.views.modals import ConfirmScreen
+from cftui.views.splash import SPLASH_SECONDS, Splash, pick_art
 
 log = logging.getLogger("cftui.app")
 
@@ -224,7 +225,7 @@ class CfTui(App[None]):
     ENABLE_COMMAND_PALETTE = False
     CSS = (
         """
-    Screen { background: $background; }
+    Screen { background: $background; layers: default splash; }
     #header { height: 1; background: $panel; color: $text; padding: 0 1; }
     #title { height: 1; color: $accent; padding: 0 1; }
     #table { height: 1fr; border: none; }
@@ -260,8 +261,12 @@ class CfTui(App[None]):
         palette: Palette | None = None,
         filters: SavedFilters | None = None,
         editor: Callable[[Path], None] | None = None,
+        splash: bool = False,
+        splash_s: float = SPLASH_SECONDS,
     ) -> None:
         super().__init__()
+        self.splash_enabled = splash
+        self.splash_s = splash_s
         self.editor = editor or self._run_editor
         self.filters = filters or SavedFilters()
         self.palette = palette or DEFAULT_PALETTE
@@ -336,6 +341,22 @@ class CfTui(App[None]):
         self.render_view()
         self.refresh_source(self.scope)
         self._focus_view()
+        if self.splash_enabled:
+            self._show_splash()
+
+    def _show_splash(self) -> None:
+        """Only the logo, for splash_s seconds; the data loads behind it (SPL-001, SPL-006)."""
+        art = pick_art(self.size.width, self.size.height)
+        if art is None:
+            return
+        splash = Splash(art, self.palette.primary, self.palette.background, self._focus_view)
+        self.screen.mount(splash)
+        splash.focus()
+        self.set_timer(self.splash_s, splash.close)
+
+    @property
+    def splash_shown(self) -> bool:
+        return any(not s.closed for s in self.screen.query(Splash))
 
     # -- status / header ----------------------------------------------------
     def flash(self, text: str, level: str = "info") -> None:
@@ -612,6 +633,8 @@ class CfTui(App[None]):
         self.update_chrome()
 
     def _focus_view(self, *, from_prompt: bool = False) -> None:
+        if self.splash_shown:
+            return  # the splash keeps the focus until it closes (SPL-004)
         if not from_prompt and self.query_one("#prompt", Input).has_focus:
             return
         pane = self.query_one("#loading", LoadingPane)

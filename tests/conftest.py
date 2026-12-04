@@ -80,6 +80,8 @@ class World:
         self.filters_path = tmp_path / "state" / "filters.json"
         self.editor_action: Any = None  # callable(Path) used as $EDITOR in tests
         self.edited_files: list[tuple[Path, int]] = []
+        self.splash = False  # the splash has its own scenarios (splash.feature)
+        self.size = (140, 40)
 
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         return self.loop.run_until_complete(coro)
@@ -105,9 +107,10 @@ class World:
                 editor=self._editor,
                 clock=self.clock,
                 tick_s=3600,
+                splash=self.splash,
             )
             self.client._on_throttle = self.app.set_throttled
-            self._ctx = self.app.run_test(size=(140, 40))
+            self._ctx = self.app.run_test(size=self.size)
             self.pilot = self.run(self._ctx.__aenter__())
             self.settle()
         return self.app

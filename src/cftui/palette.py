@@ -174,7 +174,9 @@ def load_palette(path: Path | None = None) -> tuple[Palette, list[str]]:
             f"config file is not valid TOML ({exc}); using the default palette"
         ]
 
-    warnings = [f"unknown section '{key}'" for key in data if key not in ("palette", "write")]
+    warnings = [
+        f"unknown section '{key}'" for key in data if key not in ("palette", "startup", "write")
+    ]
     if "write" in data:
         warnings.append(
             "[write] is no longer used: cftui never writes pipelines with encrypted "

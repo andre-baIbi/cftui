@@ -73,6 +73,7 @@ parameters, export, multiple accounts, metric aggregates.
 | PIPE-001 … PIPE-005 | `pipeline_menu.feature` | V2: pipeline section selector (builds, workflow, triggers, variables, settings) |
 | VAR-001, VAR-002, VAR-010, VAR-011 | `variables.feature` | 2.1.0: variables are view only (ADR 0005); VAR-003 … VAR-009 removed with the editing feature |
 | VAR-012 … VAR-021 | `variables_sort.feature` | 2.3.0: `s` sorts the variables by name (case ignored) or back to the original order; screen only, no request |
+| SPL-001 … SPL-011 | `splash.feature` | 2.4.0: splash screen with the cftui logo for 3 s (data loads behind it; key or click closes it; size fallback); `[startup] splash` |
 | TRG-001 … TRG-006, YAML-001 … YAML-007 | `triggers_workflow.feature` | V2: triggers and workflow YAML (view, edit in $EDITOR) |
 | PRB-001 … PRB-007 | `probe_write.feature` | V2: tools/probe-write.sh against a curl stand-in (KEPT / LOST, sandbox only, key never in argv) |
 | SF-001 … SF-014 | `saved_filters.feature` | 0.5.0: saved default filter per screen (`:save-filter`, `:clear-filter`, `:filters`) |
