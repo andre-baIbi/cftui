@@ -82,6 +82,34 @@ be viewed, but not changed (see ADR 0005).
 
 ---
 
+## Contents
+
+- [Tutorial](#tutorial)
+  - [1. Requirements](#1-requirements)
+  - [2. Install](#2-install)
+  - [3. Store the API key](#3-store-the-api-key)
+  - [4. First run](#4-first-run)
+  - [5. Getting around](#5-getting-around)
+  - [6. Common tasks](#6-common-tasks)
+  - [7. Change triggers and the workflow (V2)](#7-change-triggers-and-the-workflow-v2)
+  - [8. Validate against your sandbox (recommended before daily use)](#8-validate-against-your-sandbox-recommended-before-daily-use)
+- [Columns](#columns)
+- [Colors](#colors)
+  - [Custom colors](#custom-colors)
+  - [Startup](#startup)
+  - [Confirm the build fields](#confirm-the-build-fields)
+- [Loading screen](#loading-screen)
+- [Reading the freshness indicator](#reading-the-freshness-indicator)
+- [Read-only by default, read + write on demand](#read-only-by-default-read--write-on-demand)
+- [Files cftui writes](#files-cftui-writes)
+- [Limitations](#limitations)
+- [Troubleshooting](#troubleshooting)
+- [Development](#development)
+  - [Layout](#layout)
+  - [Conventions](#conventions)
+
+---
+
 ## Tutorial
 
 ### 1. Requirements
