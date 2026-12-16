@@ -46,8 +46,11 @@
                               ▀████▀   ██          ██      ▀████▀   ██
 ```
 
-A k9s-style terminal UI for Codefresh Classic pipelines and builds. It starts read-only.
-Since V2, a DevOps engineer can also change git triggers, delete event triggers and edit
+### Tired of Codefresh's slow UI? Now you can dive through your projects/pipelines/builds way quicker!
+
+A k9s-style terminal UI for Codefresh Classic pipelines and builds. 
+
+Since V2, can also change git triggers, delete event triggers and edit
 the inline workflow YAML, after enabling read + write mode for the session. Variables can
 be viewed, but not changed (see ADR 0005).
 
